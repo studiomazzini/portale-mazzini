@@ -3,6 +3,12 @@
   publish = "dist"
   functions = "netlify/functions"
 
+[build.environment]
+  # URL progetto + chiavi publishable/VAPID pubbliche: finiscono nel frontend per
+  # definizione, non sono segrete. Lo scanner di Netlify le ignora (le vere
+  # segrete — service key, VAPID privata — restano sotto controllo).
+  SECRETS_SCAN_OMIT_KEYS = "VITE_SUPABASE_URL,VITE_SUPABASE_ANON_KEY,VITE_VAPID_PUBLIC_KEY,VAPID_PUBLIC_KEY"
+
 # Per lo sviluppo locale con le funzioni: `netlify dev` (al posto di `npm run dev`).
 [dev]
   command = "npm run dev"
