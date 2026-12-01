@@ -44,7 +44,8 @@ async function arricchisci(saldi) {
 export async function fetchMiePosizioni() {
   await supabase.auth.getSession()   // assicura che il token sia pronto (evita vuoto al primo accesso)
   const occ = must(await supabase.from('occupazioni')
-    .select('cod_sta, cod_gestione, cod_unita, c_cod, ac_cod, ruolo'))
+    .select('cod_sta, cod_gestione, cod_unita, c_cod, ac_cod, ruolo')
+    .eq('attivo', true))   // niente posizioni ex (storiche) lato condòmino
   if (!occ.length) return []
   const stas = [...new Set(occ.map(o => o.cod_sta))]
   const unitas = [...new Set(occ.map(o => o.cod_unita))]
