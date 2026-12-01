@@ -2,12 +2,42 @@ import { useEffect, useState } from 'react'
 import { fetchCondominii, fetchElencoCondominio, inviaAccesso, cercaCondomini } from '../lib/data.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { useAsync, fmtEur, nomePersona, ruoloLabel, statoSaldo } from '../lib/util.js'
+import Anagrafica from './Anagrafica.jsx'
 
 async function inviaAccessoRiga(r) {
   const email = window.prompt(`Invia l'accesso a ${nomePersona(r.persona)}.\nEmail a cui inviarlo:`, r.persona?.email || '')
   if (email == null) return
   try { const d = await inviaAccesso(r.ac_cod, email.trim()); alert('Accesso inviato a ' + d.email) }
   catch (e) { alert('Errore: ' + e.message) }
+}
+
+// Riga condòmino: nominativo + saldo + invia accesso, con anagrafica espandibile.
+function RigaCondomino({ r, showCondominio }) {
+  const [open, setOpen] = useState(false)
+  const st = statoSaldo(r.dovuto, r.versato)
+  const isEx = String(r.ruolo || '').startsWith('ex_')
+  return (
+    <div className="px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <button onClick={() => setOpen(o => !o)} className="text-sm font-medium truncate text-left hover:underline">
+            {nomePersona(r.persona)} <span className="text-gray-300">{open ? '▾' : '▸'}</span>
+          </button>
+          <div className="text-xs text-gray-400 truncate">
+            {showCondominio ? `${r.condominio} · ` : ''}{(r.unita?.descrizione || `Unità ${r.cod_unita}`)} · {ruoloLabel(r.ruolo)}
+          </div>
+          {!isEx && (
+            <button onClick={() => inviaAccessoRiga(r)} className="text-[11px] text-sky-700 hover:underline mt-0.5">Invia accesso</button>
+          )}
+        </div>
+        <div className="text-right shrink-0">
+          <span className={'text-[10px] px-2 py-0.5 rounded-full ' + st.c}>{st.t}</span>
+          <div className={'text-sm font-semibold ' + (Number(r.saldo) > 0.005 ? 'text-rose-600' : 'text-gray-700')}>{fmtEur(r.saldo)}</div>
+        </div>
+      </div>
+      {open && <div className="mt-2"><Anagrafica acCod={r.ac_cod} /></div>}
+    </div>
+  )
 }
 
 export default function Elenco() {
@@ -49,26 +79,7 @@ function Ricerca({ q }) {
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
-      {righe.map(r => {
-        const st = statoSaldo(r.dovuto, r.versato)
-        return (
-          <div key={r.key} className="flex items-center justify-between px-4 py-2.5 gap-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium truncate">{nomePersona(r.persona)}</div>
-              <div className="text-xs text-gray-400 truncate">
-                {r.condominio} · {(r.unita?.descrizione || `Unità ${r.cod_unita}`)} · {ruoloLabel(r.ruolo)}
-              </div>
-              {!String(r.ruolo || '').startsWith('ex_') && (
-                <button onClick={() => inviaAccessoRiga(r)} className="text-[11px] text-sky-700 hover:underline mt-0.5">Invia accesso</button>
-              )}
-            </div>
-            <div className="text-right shrink-0">
-              <span className={'text-[10px] px-2 py-0.5 rounded-full ' + st.c}>{st.t}</span>
-              <div className={'text-sm font-semibold ' + (Number(r.saldo) > 0.005 ? 'text-rose-600' : 'text-gray-700')}>{fmtEur(r.saldo)}</div>
-            </div>
-          </div>
-        )
-      })}
+      {righe.map(r => <RigaCondomino key={r.key} r={r} showCondominio />)}
     </div>
   )
 }
@@ -90,26 +101,7 @@ function ElencoCondominio({ codSta }) {
         <Tile label="Saldo" v={fmtEur(totDov - totVer)} rosso={totDov - totVer > 0.005} />
       </div>
       <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
-        {attivi.map(r => {
-          const st = statoSaldo(r.dovuto, r.versato)
-          return (
-            <div key={r.key} className="flex items-center justify-between px-4 py-2.5 gap-3">
-              <div className="min-w-0">
-                <div className="text-sm font-medium truncate">{nomePersona(r.persona)}</div>
-                <div className="text-xs text-gray-400 truncate">
-                  {(r.unita?.descrizione || `Unità ${r.cod_unita}`)} · {ruoloLabel(r.ruolo)}
-                </div>
-                {!String(r.ruolo || '').startsWith('ex_') && (
-                  <button onClick={() => inviaAccessoRiga(r)} className="text-[11px] text-sky-700 hover:underline mt-0.5">Invia accesso</button>
-                )}
-              </div>
-              <div className="text-right shrink-0">
-                <span className={'text-[10px] px-2 py-0.5 rounded-full ' + st.c}>{st.t}</span>
-                <div className={'text-sm font-semibold ' + (Number(r.saldo) > 0.005 ? 'text-rose-600' : 'text-gray-700')}>{fmtEur(r.saldo)}</div>
-              </div>
-            </div>
-          )
-        })}
+        {attivi.map(r => <RigaCondomino key={r.key} r={r} />)}
         {attivi.length === 0 && <div className="px-4 py-6 text-sm text-gray-400 text-center">Nessuna posizione attiva.</div>}
       </div>
     </div>

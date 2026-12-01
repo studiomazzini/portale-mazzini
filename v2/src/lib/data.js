@@ -359,3 +359,12 @@ export async function cercaCondomini(q) {
     String(a.condominio || '').localeCompare(String(b.condominio || ''), 'it'))
   return righe
 }
+
+// Anagrafica completa di una persona (sola lettura). Admin: chiunque; condòmino:
+// solo la propria (RLS persone_sel). I dati arrivano da YStabili via sync.
+export async function fetchAnagrafica(acCod) {
+  const rows = must(await supabase.from('persone')
+    .select('ac_cod, cognome, nome, titolo, indirizzo, cap, localita, prov, presso, email, email2, pec, cod_fiscale, tel, tel2, cell, cell2')
+    .eq('ac_cod', acCod))
+  return rows[0] || null
+}

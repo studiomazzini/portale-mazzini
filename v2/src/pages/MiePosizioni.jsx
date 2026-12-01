@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { fetchMiePosizioni } from '../lib/data.js'
 import { supabase } from '../lib/supabase.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { useAsync, fmtEur } from '../lib/util.js'
 import SchedaCard from '../ui/SchedaCard.jsx'
+import Anagrafica from './Anagrafica.jsx'
 
 export default function MiePosizioni() {
   const { session } = useAuth()
@@ -34,6 +36,8 @@ export default function MiePosizioni() {
         <div className="text-xs opacity-70">{mie.length} posizion{mie.length === 1 ? 'e' : 'i'}</div>
       </div>
 
+      <DatiMiei acCods={[...miei]} />
+
       <div className="space-y-2">
         {mie.map(s => <SchedaCard key={s.key} scheda={s} mostraNominativo={mie.length > 1} />)}
       </div>
@@ -44,6 +48,24 @@ export default function MiePosizioni() {
           <div className="space-y-2">
             {inquilini.map(s => <SchedaCard key={s.key} scheda={s} mostraNominativo badgeInquilino />)}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DatiMiei({ acCods }) {
+  const [open, setOpen] = useState(false)
+  if (!acCods.length) return null
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100">
+      <button onClick={() => setOpen(o => !o)} className="w-full text-left px-4 py-3 flex items-center justify-between">
+        <span className="text-sm font-medium">I miei dati</span>
+        <span className="text-gray-300">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <div className="px-4 pb-3 space-y-2">
+          {acCods.map(ac => <Anagrafica key={ac} acCod={ac} />)}
         </div>
       )}
     </div>
