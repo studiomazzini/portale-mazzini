@@ -51,7 +51,7 @@ export default function Utenti() {
   return (
     <div className="space-y-3">
       <div>
-        <h2 className="text-lg font-bold">Gestione utenti / accessi</h2>
+        <h2 className="text-lg font-bold">Gestione accessi</h2>
         <p className="text-xs text-gray-400">{conAccesso} con accesso · {rows.length} persone</p>
       </div>
       <div className="flex gap-2">

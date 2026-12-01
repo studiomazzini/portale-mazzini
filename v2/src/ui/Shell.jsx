@@ -42,14 +42,15 @@ export default function Shell({ view, setView, children }) {
   const { user, isAdmin, signOut } = useAuth()
   const tabs = isAdmin
     ? [
-        { id: 'elenco', label: 'Elenco' },
-        { id: 'scadenze', label: 'Scadenze' },
+        { id: 'elenco', label: 'Panoramica utenti' },
+        { id: 'rate', label: 'Rate' },
+        { id: 'scadenze', label: 'Rate in scadenza' },
         { id: 'morosi', label: 'Morosi' },
         { id: 'straordinarie', label: 'Straordinarie' },
         { id: 'avvisi', label: 'Avvisi' },
         { id: 'documenti', label: 'Documenti' },
         { id: 'segnalazioni', label: 'Segnalazioni' },
-        { id: 'utenti', label: 'Utenti' },
+        { id: 'utenti', label: 'Gestione accessi' },
         { id: 'contatti', label: 'Contatti' },
       ]
     : [

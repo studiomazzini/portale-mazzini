@@ -11,6 +11,7 @@ import Segnalazioni from './pages/Segnalazioni.jsx'
 import Scadenze from './pages/Scadenze.jsx'
 import Morosi from './pages/Morosi.jsx'
 import StraordinarieAdmin from './pages/StraordinarieAdmin.jsx'
+import RateCondomino from './pages/RateCondomino.jsx'
 import Contatti from './pages/Contatti.jsx'
 import Utenti from './pages/Utenti.jsx'
 
@@ -36,6 +37,7 @@ export default function App() {
         : view === 'scadenze' ? <Scadenze />
         : view === 'morosi' ? <Morosi />
         : view === 'straordinarie' ? <StraordinarieAdmin />
+        : view === 'rate' ? <RateCondomino />
         : view === 'contatti' ? <Contatti />
         : view === 'utenti' ? <Utenti />
         : <MiePosizioni />}

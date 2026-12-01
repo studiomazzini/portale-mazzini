@@ -339,10 +339,18 @@ export async function inviaPromemoriaRata({ cod_sta, cod_gestione, num_rata, rei
 
 // --- Morosi (admin): posizioni con saldo a debito, per stabile --------------
 export async function fetchMorosiCondominio(codSta) {
-  const righe = await fetchElencoCondominio(codSta)
+  const S = Number(codSta)
+  const [righe, saldiStr] = await Promise.all([
+    fetchElencoCondominio(codSta),
+    must(await supabase.from('v_straord_occ_saldo').select('ac_cod, saldo').eq('cod_sta', S)),
+  ])
+  const strPerAc = new Map()
+  for (const s of saldiStr) strPerAc.set(s.ac_cod, (strPerAc.get(s.ac_cod) || 0) + (Number(s.saldo) || 0))
   return righe
-    .filter(r => !String(r.ruolo || '').startsWith('ex_') && Number(r.saldo) > 0.005)
-    .sort((a, b) => Number(b.saldo) - Number(a.saldo))
+    .filter(r => !String(r.ruolo || '').startsWith('ex_'))
+    .map(r => ({ ...r, saldo_straord: strPerAc.get(r.ac_cod) || 0 }))
+    .filter(r => Number(r.saldo) > 0.005 || Number(r.saldo_straord) > 0.005)
+    .sort((a, b) => (Number(b.saldo) + Number(b.saldo_straord)) - (Number(a.saldo) + Number(a.saldo_straord)))
 }
 
 export async function inviaSollecito(o) {
@@ -472,4 +480,50 @@ export async function eliminaDocumentoStraordinaria(id, storage_path) {
   if (storage_path) { try { await supabase.storage.from('docs-straordinaria').remove([storage_path]) } catch {} }
   const { error } = await supabase.from('documenti_straordinaria').delete().eq('id', id)
   if (error) throw new Error(error.message)
+}
+
+// Admin: tutte le rate di una persona (ordinarie + straordinarie), per stabile/gestione.
+export async function fetchRateCondomino(acCod) {
+  const AC = Number(acCod)
+  const [occ, saldiOrd, rso, saldiStr] = await Promise.all([
+    must(await supabase.from('occupazioni').select('cod_sta,cod_gestione,cod_unita,c_cod,ruolo').eq('ac_cod', AC)),
+    must(await supabase.from('v_occupazione_saldo').select('*').eq('ac_cod', AC)),
+    must(await supabase.from('rate_straordinaria_occupazione').select('cod_sta,cod_gestione,num_rata,importo').eq('ac_cod', AC)),
+    must(await supabase.from('v_straord_occ_saldo').select('*').eq('ac_cod', AC)),
+  ])
+  const stas = [...new Set([...occ.map(o => o.cod_sta), ...rso.map(r => r.cod_sta)])]
+  const condMap = await mappaCondominii(stas)
+  const sKey = s => `${s.cod_sta}|${s.cod_gestione}|${s.cod_unita}|${s.c_cod}`
+  const sOrd = new Map(saldiOrd.map(s => [sKey(s), s]))
+
+  const ordinarie = []
+  for (const o of occ) {
+    const det = await fetchDettaglioScheda(o)
+    const s = sOrd.get(sKey(o)) || {}
+    ordinarie.push({
+      cod_sta: o.cod_sta, cod_gestione: o.cod_gestione, cod_unita: o.cod_unita, c_cod: o.c_cod, ruolo: o.ruolo,
+      condominio: condMap.get(String(o.cod_sta)) || `Stabile ${o.cod_sta}`,
+      rate: det.rate, dovuto: Number(s.dovuto) || 0, versato: Number(s.versato) || 0, saldo: Number(s.saldo) || 0,
+    })
+  }
+
+  const [rateStr, gestStr] = await Promise.all([
+    rso.length ? must(await supabase.from('rate_straordinaria').select('cod_sta,cod_gestione,num_rata,scadenza,descrizione,nascosta').in('cod_sta', stas)) : [],
+    rso.length ? must(await supabase.from('gestioni_straordinarie').select('cod_sta,cod_gestione,nome').in('cod_sta', stas)) : [],
+  ])
+  const impStr = new Map()
+  for (const q of rso) { const k = `${q.cod_sta}|${q.cod_gestione}|${q.num_rata}`; impStr.set(k, (impStr.get(k) || 0) + (Number(q.importo) || 0)) }
+  const nomeMap = new Map(gestStr.map(g => [`${g.cod_sta}|${g.cod_gestione}`, g.nome]))
+  const sStr = new Map()
+  for (const s of saldiStr) { const k = `${s.cod_sta}|${s.cod_gestione}`; const c = sStr.get(k) || { dovuto: 0, versato: 0 }; c.dovuto += Number(s.dovuto) || 0; c.versato += Number(s.versato) || 0; sStr.set(k, c) }
+  const gestKeys = [...new Set(rso.map(q => `${q.cod_sta}|${q.cod_gestione}`))]
+  const straordinarie = gestKeys.map(k => {
+    const [cs, cg] = k.split('|').map(Number)
+    const rate = rateStr.filter(r => r.cod_sta === cs && r.cod_gestione === cg && !r.nascosta).sort((a, b) => a.num_rata - b.num_rata)
+      .map(r => ({ ...r, importo: impStr.get(`${cs}|${cg}|${r.num_rata}`) ?? 0 }))
+    const sal = sStr.get(k) || { dovuto: 0, versato: 0 }
+    return { cod_sta: cs, cod_gestione: cg, nome: nomeMap.get(k), condominio: condMap.get(String(cs)) || `Stabile ${cs}`, rate, dovuto: sal.dovuto, versato: sal.versato, saldo: sal.dovuto - sal.versato }
+  }).sort((a, b) => a.condominio.localeCompare(b.condominio))
+
+  return { ordinarie, straordinarie }
 }
