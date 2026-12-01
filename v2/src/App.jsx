@@ -8,6 +8,9 @@ import Elenco from './pages/Elenco.jsx'
 import Avvisi from './pages/Avvisi.jsx'
 import Documenti from './pages/Documenti.jsx'
 import Segnalazioni from './pages/Segnalazioni.jsx'
+import Scadenze from './pages/Scadenze.jsx'
+import Contatti from './pages/Contatti.jsx'
+import Utenti from './pages/Utenti.jsx'
 
 export default function App() {
   const { session, loading } = useAuth()
@@ -23,6 +26,9 @@ export default function App() {
         : view === 'avvisi' ? <Avvisi />
         : view === 'documenti' ? <Documenti />
         : view === 'segnalazioni' ? <Segnalazioni />
+        : view === 'scadenze' ? <Scadenze />
+        : view === 'contatti' ? <Contatti />
+        : view === 'utenti' ? <Utenti />
         : <MiePosizioni />}
     </Shell>
   )

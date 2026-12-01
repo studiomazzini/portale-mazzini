@@ -211,3 +211,76 @@ export async function caricaDocumento({ tabella, bucket, condId, nome, cat, anno
   const ins = await supabase.from(tabella).insert(row)
   if (ins.error) throw new Error(ins.error.message)
 }
+
+// --- Rate in scadenza (admin) ----------------------------------------------
+export async function fetchRateInScadenza(giorni = 15) {
+  const oggi = new Date().toISOString().slice(0, 10)
+  const lim = new Date(Date.now() + giorni * 86400000).toISOString().slice(0, 10)
+  const rate = must(await supabase.from('rate')
+    .select('cod_sta, cod_gestione, num_rata, scadenza, descrizione')
+    .gte('scadenza', oggi).lte('scadenza', lim).order('scadenza'))
+  if (!rate.length) return []
+  const stas = [...new Set(rate.map(r => r.cod_sta))]
+  const nums = [...new Set(rate.map(r => r.num_rata))]
+  const [occ, condMap] = await Promise.all([
+    must(await supabase.from('rate_occupazione')
+      .select('cod_sta, cod_gestione, num_rata, importo')
+      .in('cod_sta', stas).in('num_rata', nums)),
+    mappaCondominii(),
+  ])
+  const agg = new Map()   // cod_sta|cod_gestione|num_rata -> { tot, n }
+  for (const o of occ) {
+    const k = `${o.cod_sta}|${o.cod_gestione}|${o.num_rata}`
+    const a = agg.get(k) || { tot: 0, n: 0 }
+    a.tot += Number(o.importo) || 0; a.n += 1; agg.set(k, a)
+  }
+  return rate.map(r => {
+    const a = agg.get(`${r.cod_sta}|${r.cod_gestione}|${r.num_rata}`) || { tot: 0, n: 0 }
+    return { ...r, condominio: condMap.get(String(r.cod_sta)) || `Stabile ${r.cod_sta}`, totale: a.tot, n_quote: a.n }
+  })
+}
+
+// --- Contatti studio --------------------------------------------------------
+export async function fetchContatti() {
+  const { data, error } = await supabase.from('contatti_studio').select('*').eq('id', 1).maybeSingle()
+  if (error) throw new Error(error.message)
+  return data || { id: 1, nome: '', telefono: '', email: '', indirizzo: '', orari: '' }
+}
+export async function salvaContatti(f) {
+  const row = { id: 1, nome: f.nome || null, telefono: f.telefono || null, email: f.email || null, indirizzo: f.indirizzo || null, orari: f.orari || null, aggiornato_il: new Date().toISOString() }
+  const { error } = await supabase.from('contatti_studio').upsert(row)
+  if (error) throw new Error(error.message)
+}
+
+// --- Gestione utenti / accessi (admin) -------------------------------------
+export async function fetchUtentiAccessi() {
+  const [persone, logins] = await Promise.all([
+    must(await supabase.from('persone').select('ac_cod, cognome, nome, email, login_id')),
+    must(await supabase.from('login').select('id, email, attivo')),
+  ])
+  const lMap = new Map(logins.map(l => [l.id, l]))
+  return persone.map(p => {
+    const l = p.login_id ? lMap.get(p.login_id) : null
+    return {
+      ac_cod: p.ac_cod, cognome: p.cognome, nome: p.nome,
+      email: p.email || (l && l.email) || '',
+      login_id: p.login_id || null,
+      ha_accesso: !!p.login_id,
+      attivo: l ? l.attivo !== false : false,
+    }
+  }).sort((a, b) =>
+    String(a.cognome || '').localeCompare(String(b.cognome || ''), 'it') ||
+    String(a.nome || '').localeCompare(String(b.nome || ''), 'it'))
+}
+
+export async function cambiaStatoAccesso(login_id, azione) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/gestione-accesso', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ login_id, azione }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}

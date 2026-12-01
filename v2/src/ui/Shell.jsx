@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { statoNotifiche, attivaNotifiche, disattivaNotifiche } from '../lib/push.js'
+import { fetchContatti } from '../lib/data.js'
 
 function NotificheBtn() {
   const [stato, setStato] = useState('')
@@ -18,6 +19,25 @@ function NotificheBtn() {
   )
 }
 
+function Footer() {
+  const [c, setC] = useState(null)
+  useEffect(() => { fetchContatti().then(setC).catch(() => {}) }, [])
+  if (!c || !(c.nome || c.telefono || c.email || c.indirizzo || c.orari)) return null
+  return (
+    <footer className="mt-10 border-t border-gray-100 bg-white">
+      <div className="max-w-3xl mx-auto px-4 py-5 text-xs text-gray-500 space-y-0.5">
+        {c.nome && <div className="font-semibold text-gray-700">{c.nome}</div>}
+        {c.indirizzo && <div>{c.indirizzo}</div>}
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+          {c.telefono && <span>☎ {c.telefono}</span>}
+          {c.email && <a href={`mailto:${c.email}`} className="text-studio-accent hover:underline">✉ {c.email}</a>}
+          {c.orari && <span>🕑 {c.orari}</span>}
+        </div>
+      </div>
+    </footer>
+  )
+}
+
 export default function Shell({ view, setView, children }) {
   const { user, isAdmin, signOut } = useAuth()
   const tabs = [
@@ -26,10 +46,15 @@ export default function Shell({ view, setView, children }) {
     { id: 'documenti', label: 'Documenti' },
     { id: 'segnalazioni', label: 'Segnalazioni' },
   ]
-  if (isAdmin) tabs.push({ id: 'elenco', label: 'Elenco' })
+  if (isAdmin) tabs.push(
+    { id: 'elenco', label: 'Elenco' },
+    { id: 'scadenze', label: 'Scadenze' },
+    { id: 'utenti', label: 'Utenti' },
+    { id: 'contatti', label: 'Contatti' },
+  )
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen flex flex-col">
       <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
           <div>
@@ -43,10 +68,10 @@ export default function Shell({ view, setView, children }) {
           </div>
         </div>
         {tabs.length > 1 && (
-          <div className="max-w-3xl mx-auto px-4 flex gap-1">
+          <div className="max-w-3xl mx-auto px-4 flex gap-1 overflow-x-auto">
             {tabs.map(t => (
               <button key={t.id} onClick={() => setView(t.id)}
-                className={'px-3 py-2 text-sm border-b-2 -mb-px ' +
+                className={'px-3 py-2 text-sm border-b-2 -mb-px whitespace-nowrap ' +
                   (view === t.id ? 'border-studio-accent text-studio font-semibold' : 'border-transparent text-gray-400')}>
                 {t.label}
               </button>
@@ -54,7 +79,8 @@ export default function Shell({ view, setView, children }) {
           </div>
         )}
       </header>
-      <main className="max-w-3xl mx-auto px-4 py-5">{children}</main>
+      <main className="max-w-3xl w-full mx-auto px-4 py-5 flex-1">{children}</main>
+      <Footer />
     </div>
   )
 }
