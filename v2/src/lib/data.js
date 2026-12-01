@@ -297,3 +297,23 @@ export async function inviaPromemoriaRata({ cod_sta, cod_gestione, num_rata, rei
   if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
   return d
 }
+
+// --- Morosi (admin): posizioni con saldo a debito, per stabile --------------
+export async function fetchMorosiCondominio(codSta) {
+  const righe = await fetchElencoCondominio(codSta)
+  return righe
+    .filter(r => !String(r.ruolo || '').startsWith('ex_') && Number(r.saldo) > 0.005)
+    .sort((a, b) => Number(b.saldo) - Number(a.saldo))
+}
+
+export async function inviaSollecito(o) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/sollecito-pagamento', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ cod_sta: o.cod_sta, cod_gestione: o.cod_gestione, cod_unita: o.cod_unita, c_cod: o.c_cod }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}

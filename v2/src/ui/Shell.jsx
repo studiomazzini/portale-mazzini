@@ -49,6 +49,7 @@ export default function Shell({ view, setView, children }) {
   if (isAdmin) tabs.push(
     { id: 'elenco', label: 'Elenco' },
     { id: 'scadenze', label: 'Scadenze' },
+    { id: 'morosi', label: 'Morosi' },
     { id: 'utenti', label: 'Utenti' },
     { id: 'contatti', label: 'Contatti' },
   )
