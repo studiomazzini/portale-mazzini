@@ -3,6 +3,20 @@ import { keyOcc } from './util.js'
 
 function must({ data, error }) { if (error) throw new Error(error.message); return data || [] }
 
+// Scarica TUTTE le righe aggirando il limite di 1000 righe di PostgREST.
+// `build` deve restituire una NUOVA query Supabase a ogni chiamata.
+async function selectAllQ(build) {
+  const PAGE = 1000
+  let out = [], from = 0
+  for (;;) {
+    const rows = must(await build().range(from, from + PAGE - 1))
+    out = out.concat(rows)
+    if (rows.length < PAGE) break
+    from += PAGE
+  }
+  return out
+}
+
 // Mappa codice stabile -> nome condominio. Con `stas` carica SOLO quei stabili:
 // così il condòmino riceve i nomi dei propri stabili, mai l'anagrafica completa.
 async function mappaCondominii(stas) {
@@ -248,7 +262,7 @@ export async function fetchRateInScadenza(giorni = 15) {
   const stas = [...new Set(rate.map(r => r.cod_sta))]
   const nums = [...new Set(rate.map(r => r.num_rata))]
   const [occ, condMap] = await Promise.all([
-    must(await supabase.from('rate_occupazione')
+    selectAllQ(() => supabase.from('rate_occupazione')
       .select('cod_sta, cod_gestione, num_rata, importo')
       .in('cod_sta', stas).in('num_rata', nums)),
     mappaCondominii(stas),
@@ -280,8 +294,8 @@ export async function salvaContatti(f) {
 // --- Gestione utenti / accessi (admin) -------------------------------------
 export async function fetchUtentiAccessi() {
   const [persone, logins] = await Promise.all([
-    must(await supabase.from('persone').select('ac_cod, cognome, nome, email, login_id')),
-    must(await supabase.from('login').select('id, email, attivo')),
+    selectAllQ(() => supabase.from('persone').select('ac_cod, cognome, nome, email, login_id')),
+    selectAllQ(() => supabase.from('login').select('id, email, attivo')),
   ])
   const lMap = new Map(logins.map(l => [l.id, l]))
   return persone.map(p => {
