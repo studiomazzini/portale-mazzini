@@ -284,3 +284,16 @@ export async function cambiaStatoAccesso(login_id, azione) {
   if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
   return d
 }
+
+// Invio promemoria email per una rata in scadenza (via Netlify function).
+export async function inviaPromemoriaRata({ cod_sta, cod_gestione, num_rata, reinvia = false }) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/promemoria-rata', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ cod_sta, cod_gestione, num_rata, reinvia }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
