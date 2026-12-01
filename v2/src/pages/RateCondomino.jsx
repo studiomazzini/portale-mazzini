@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
-import { cercaCondomini, fetchRateCondomino } from '../lib/data.js'
+import { useState } from 'react'
+import { fetchCondominii, fetchElencoCondominio, fetchRateCondomino } from '../lib/data.js'
 import { useAsync, fmtEur, fmtData, nomePersona, ruoloLabel } from '../lib/util.js'
 
 export default function RateCondomino() {
-  const [q, setQ] = useState('')
-  const [qDeb, setQDeb] = useState('')
+  const { data: condominii, loading } = useAsync(fetchCondominii, [])
+  const [codSta, setCodSta] = useState('')
   const [sel, setSel] = useState(null)   // { ac_cod, nome }
-  useEffect(() => { const t = setTimeout(() => setQDeb(q), 300); return () => clearTimeout(t) }, [q])
 
   return (
     <div className="space-y-4">
@@ -14,30 +13,51 @@ export default function RateCondomino() {
         <h2 className="text-lg font-bold">Rate per condòmino</h2>
         <p className="text-xs text-gray-400">Tutte le rate di competenza — ordinarie e straordinarie, separate</p>
       </div>
-      <input value={q} onChange={e => { setQ(e.target.value); setSel(null) }}
-        placeholder="Cerca un condòmino per cognome…" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
-      {!sel && qDeb.trim().length >= 2 && <RisultatiPersone q={qDeb.trim()} onPick={setSel} />}
+      <select value={codSta} onChange={e => { setCodSta(e.target.value); setSel(null) }}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+        <option value="">{loading ? 'Carico i condomìni…' : 'Scegli un condominio…'}</option>
+        {(condominii || []).map(c => <option key={c.codice} value={c.codice}>{c.nome} ({c.codice})</option>)}
+      </select>
+      {codSta && !sel && <UtentiStabile codSta={codSta} onPick={setSel} />}
       {sel && <DettaglioRate persona={sel} onIndietro={() => setSel(null)} />}
     </div>
   )
 }
 
-function RisultatiPersone({ q, onPick }) {
-  const { data, loading, error } = useAsync(() => cercaCondomini(q), [q])
-  if (loading) return <p className="text-sm text-gray-400">Cerco…</p>
+function UtentiStabile({ codSta, onPick }) {
+  const { data, loading, error } = useAsync(() => fetchElencoCondominio(codSta), [codSta])
+  const [q, setQ] = useState('')
+  if (loading) return <p className="text-sm text-gray-400">Carico gli utenti…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
+
+  // Utenti unici dello stabile (una voce per persona), ordinati per cognome.
   const persone = []; const seen = new Set()
-  for (const r of (data || [])) if (!seen.has(r.ac_cod)) { seen.add(r.ac_cod); persone.push(r) }
-  if (!persone.length) return <p className="text-sm text-gray-400 text-center py-6">Nessun condòmino trovato.</p>
+  for (const r of (data || [])) {
+    if (r.ac_cod == null || seen.has(r.ac_cod)) continue
+    seen.add(r.ac_cod)
+    persone.push({ ac_cod: r.ac_cod, nome: nomePersona(r.persona), interno: r.unita?.interno || '' })
+  }
+  persone.sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+
+  const term = q.trim().toLowerCase()
+  const vis = term ? persone.filter(p => p.nome.toLowerCase().includes(term)) : persone
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
-      {persone.map(r => (
-        <button key={r.ac_cod} onClick={() => onPick({ ac_cod: r.ac_cod, nome: nomePersona(r.persona) })}
-          className="w-full text-left px-4 py-2.5 hover:bg-gray-50">
-          <div className="text-sm font-medium">{nomePersona(r.persona)}</div>
-          <div className="text-xs text-gray-400">{r.condominio}</div>
-        </button>
-      ))}
+    <div className="space-y-2">
+      <input value={q} onChange={e => setQ(e.target.value)}
+        placeholder="Cerca per cognome in questo stabile…" className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
+      {!vis.length ? (
+        <p className="text-sm text-gray-400 text-center py-6">Nessun utente {term ? 'trovato' : 'nello stabile'}.</p>
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
+          {vis.map(p => (
+            <button key={p.ac_cod} onClick={() => onPick(p)} className="w-full text-left px-4 py-2.5 hover:bg-gray-50 flex items-center justify-between gap-2">
+              <span className="text-sm font-medium truncate">{p.nome}</span>
+              {p.interno && <span className="text-xs text-gray-400 shrink-0">int. {p.interno}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
