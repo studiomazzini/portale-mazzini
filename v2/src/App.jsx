@@ -10,6 +10,7 @@ import Documenti from './pages/Documenti.jsx'
 import Segnalazioni from './pages/Segnalazioni.jsx'
 import Scadenze from './pages/Scadenze.jsx'
 import Morosi from './pages/Morosi.jsx'
+import StraordinarieAdmin from './pages/StraordinarieAdmin.jsx'
 import Contatti from './pages/Contatti.jsx'
 import Utenti from './pages/Utenti.jsx'
 
@@ -34,6 +35,7 @@ export default function App() {
         : view === 'segnalazioni' ? <Segnalazioni />
         : view === 'scadenze' ? <Scadenze />
         : view === 'morosi' ? <Morosi />
+        : view === 'straordinarie' ? <StraordinarieAdmin />
         : view === 'contatti' ? <Contatti />
         : view === 'utenti' ? <Utenti />
         : <MiePosizioni />}

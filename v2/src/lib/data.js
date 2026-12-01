@@ -395,3 +395,81 @@ export async function notificaStabile({ cod_sta, oggetto, messaggio }) {
   if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
   return d
 }
+
+// ============================ STRAORDINARIE ============================
+
+// Condòmino: le straordinarie che lo riguardano (la RLS filtra già).
+export async function fetchStraordinarieCondomino() {
+  const gest = must(await supabase.from('gestioni_straordinarie').select('*'))
+  if (!gest.length) return []
+  const stas = [...new Set(gest.map(g => g.cod_sta))]
+  const [rate, mieQuote, saldi, docs, condMap] = await Promise.all([
+    must(await supabase.from('rate_straordinaria').select('cod_sta,cod_gestione,num_rata,scadenza,descrizione').in('cod_sta', stas)),
+    must(await supabase.from('rate_straordinaria_occupazione').select('cod_sta,cod_gestione,num_rata,importo').in('cod_sta', stas)),
+    must(await supabase.from('v_straord_occ_saldo').select('*').in('cod_sta', stas)),
+    must(await supabase.from('documenti_straordinaria').select('*').in('cod_sta', stas).order('uploaded_at', { ascending: false })),
+    mappaCondominii(stas),
+  ])
+  const perGest = (arr, g) => arr.filter(x => x.cod_sta === g.cod_sta && x.cod_gestione === g.cod_gestione)
+  return gest.map(g => {
+    const impPerRata = new Map()
+    for (const q of perGest(mieQuote, g)) impPerRata.set(q.num_rata, (impPerRata.get(q.num_rata) || 0) + (Number(q.importo) || 0))
+    const righe = perGest(rate, g).sort((a, b) => a.num_rata - b.num_rata).map(r => ({ ...r, importo: impPerRata.get(r.num_rata) ?? 0 }))
+    const mieS = perGest(saldi, g)
+    const dovuto = mieS.reduce((s, x) => s + (Number(x.dovuto) || 0), 0)
+    const versato = mieS.reduce((s, x) => s + (Number(x.versato) || 0), 0)
+    return {
+      cod_sta: g.cod_sta, cod_gestione: g.cod_gestione, nome: g.nome, aperta: g.aperta,
+      condominio: condMap.get(String(g.cod_sta)) || `Stabile ${g.cod_sta}`,
+      rate: righe, dovuto, versato, saldo: dovuto - versato, documenti: perGest(docs, g),
+    }
+  }).sort((a, b) => (Number(b.aperta) - Number(a.aperta)) || a.condominio.localeCompare(b.condominio))
+}
+
+export async function urlDocStraordinaria(path) {
+  const { data, error } = await supabase.storage.from('docs-straordinaria').createSignedUrl(path, 3600)
+  if (error) throw new Error(error.message)
+  return data.signedUrl
+}
+
+// Admin: straordinarie di uno stabile (aperte + chiuse) con rate (flag nascosta) e documenti.
+export async function fetchStraordinarieAdmin(codSta) {
+  const S = Number(codSta)
+  const gest = must(await supabase.from('gestioni_straordinarie').select('*').eq('cod_sta', S))
+  if (!gest.length) return []
+  const [rate, quote, docs] = await Promise.all([
+    must(await supabase.from('rate_straordinaria').select('*').eq('cod_sta', S)),
+    must(await supabase.from('rate_straordinaria_occupazione').select('cod_gestione,num_rata,importo').eq('cod_sta', S)),
+    must(await supabase.from('documenti_straordinaria').select('*').eq('cod_sta', S).order('uploaded_at', { ascending: false })),
+  ])
+  const perGest = (arr, g) => arr.filter(x => x.cod_gestione === g.cod_gestione)
+  return gest.map(g => {
+    const tot = new Map()
+    for (const q of perGest(quote, g)) tot.set(q.num_rata, (tot.get(q.num_rata) || 0) + (Number(q.importo) || 0))
+    const righe = perGest(rate, g).sort((a, b) => a.num_rata - b.num_rata).map(r => ({ ...r, importo_totale: tot.get(r.num_rata) ?? 0 }))
+    return { ...g, rate: righe, documenti: perGest(docs, g) }
+  }).sort((a, b) => (Number(b.aperta) - Number(a.aperta)) || String(a.nome || '').localeCompare(String(b.nome || '')))
+}
+
+export async function toggleRataStraordinaria(cod_sta, cod_gestione, num_rata, nascosta) {
+  const { error } = await supabase.from('rate_straordinaria')
+    .update({ nascosta }).eq('cod_sta', cod_sta).eq('cod_gestione', cod_gestione).eq('num_rata', num_rata)
+  if (error) throw new Error(error.message)
+}
+
+export async function caricaDocumentoStraordinaria({ cod_sta, cod_gestione, nome, cat, anno, file }) {
+  const path = `${cod_sta}/${cod_gestione}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, '_')}`
+  const up = await supabase.storage.from('docs-straordinaria').upload(path, file)
+  if (up.error) throw new Error('Upload: ' + up.error.message)
+  const ins = await supabase.from('documenti_straordinaria').insert({
+    cod_sta, cod_gestione, nome: nome || file.name, cat: cat || null, anno: anno || null,
+    size: `${(file.size / 1024).toFixed(0)} KB`, storage_path: path,
+  })
+  if (ins.error) throw new Error(ins.error.message)
+}
+
+export async function eliminaDocumentoStraordinaria(id, storage_path) {
+  if (storage_path) { try { await supabase.storage.from('docs-straordinaria').remove([storage_path]) } catch {} }
+  const { error } = await supabase.from('documenti_straordinaria').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}

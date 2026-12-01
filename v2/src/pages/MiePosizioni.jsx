@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider.jsx'
 import { useAsync, fmtEur } from '../lib/util.js'
 import SchedaCard from '../ui/SchedaCard.jsx'
 import Anagrafica from './Anagrafica.jsx'
+import StraordinarieCondomino from './Straordinaria.jsx'
 
 export default function MiePosizioni() {
   const { session } = useAuth()
@@ -50,6 +51,8 @@ export default function MiePosizioni() {
           </div>
         </div>
       )}
+
+      <StraordinarieCondomino />
     </div>
   )
 }

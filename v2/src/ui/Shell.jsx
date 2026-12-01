@@ -45,6 +45,7 @@ export default function Shell({ view, setView, children }) {
         { id: 'elenco', label: 'Elenco' },
         { id: 'scadenze', label: 'Scadenze' },
         { id: 'morosi', label: 'Morosi' },
+        { id: 'straordinarie', label: 'Straordinarie' },
         { id: 'avvisi', label: 'Avvisi' },
         { id: 'documenti', label: 'Documenti' },
         { id: 'segnalazioni', label: 'Segnalazioni' },
