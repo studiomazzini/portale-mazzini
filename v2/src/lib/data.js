@@ -382,3 +382,16 @@ export async function fetchAnagrafica(acCod) {
     .eq('ac_cod', acCod))
   return rows[0] || null
 }
+
+// Invio MANUALE di una email ai condòmini di uno stabile (via Netlify function).
+export async function notificaStabile({ cod_sta, oggetto, messaggio }) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/notifica-stabile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ cod_sta, oggetto, messaggio }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}

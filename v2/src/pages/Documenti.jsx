@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchMieiDocumenti, fetchCondominiiFull, fetchDocumentiCondominio, urlDocumento, caricaDocumento } from '../lib/data.js'
+import { fetchMieiDocumenti, fetchCondominiiFull, fetchDocumentiCondominio, urlDocumento, caricaDocumento, notificaStabile } from '../lib/data.js'
 import { useAsync, fmtData } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 
@@ -58,6 +58,7 @@ function DocumentiAdmin() {
   const { data: condominii } = useAsync(fetchCondominiiFull, [])
   const [sel, setSel] = useState('')
   const [reload, setReload] = useState(0)
+  const codSta = (condominii || []).find(c => String(c.id) === String(sel))?.codice
 
   return (
     <div className="space-y-4">
@@ -66,12 +67,12 @@ function DocumentiAdmin() {
         <option value="">Scegli un condominio…</option>
         {(condominii || []).map(c => <option key={c.id} value={c.id}>{c.nome} ({c.codice})</option>)}
       </select>
-      {sel && <DocsCondominio condId={sel} reloadKey={reload} onCambia={() => setReload(x => x + 1)} />}
+      {sel && <DocsCondominio condId={sel} codSta={codSta} reloadKey={reload} onCambia={() => setReload(x => x + 1)} />}
     </div>
   )
 }
 
-function DocsCondominio({ condId, reloadKey, onCambia }) {
+function DocsCondominio({ condId, codSta, reloadKey, onCambia }) {
   const { data, loading, error } = useAsync(() => fetchDocumentiCondominio(condId), [condId, reloadKey])
   if (loading) return <p className="text-sm text-gray-400">Carico…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
@@ -88,6 +89,59 @@ function DocsCondominio({ condId, reloadKey, onCambia }) {
           </div>
         </div>
       ))}
+      {codSta != null && <AvvisaCondomini codSta={codSta} />}
+    </div>
+  )
+}
+
+// Invio manuale di una notifica email ai condòmini dello stabile. Non parte mai
+// da solo: l'admin lo usa quando vuole (es. dopo aver caricato i documenti).
+function AvvisaCondomini({ codSta }) {
+  const [open, setOpen] = useState(false)
+  const [oggetto, setOggetto] = useState('Nuovi documenti disponibili')
+  const [messaggio, setMessaggio] = useState(
+    'Gentile condòmino,\nsono disponibili nuovi documenti nel portale condominiale. Può consultarli accedendo alla sezione Documenti.\nCordiali saluti.'
+  )
+  const [busy, setBusy] = useState(false)
+  const [esito, setEsito] = useState('')
+
+  async function invia() {
+    if (!messaggio.trim()) return alert('Scrivi il messaggio.')
+    if (!window.confirm('Inviare la notifica via email ai condòmini di questo stabile?')) return
+    setBusy(true); setEsito('')
+    try {
+      const d = await notificaStabile({ cod_sta: codSta, oggetto, messaggio })
+      setEsito(`Inviate ${d.sent} email${d.falliti ? ` · ${d.falliti} non riuscite` : ''} (${d.destinatari} con indirizzo).`)
+      setOpen(false)
+    } catch (e) { alert('Errore: ' + e.message) }
+    setBusy(false)
+  }
+
+  if (!open) return (
+    <div className="pt-1">
+      <button onClick={() => setOpen(true)}
+        className="w-full border border-gray-200 text-gray-700 rounded-xl py-2.5 text-sm font-medium hover:bg-gray-50">
+        ✉ Avvisa i condòmini via email
+      </button>
+      {esito && <p className="text-[11px] text-emerald-600 mt-1 text-center">{esito}</p>}
+    </div>
+  )
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 p-4 space-y-2">
+      <div className="text-xs uppercase tracking-wide text-gray-400">Notifica ai condòmini</div>
+      <input value={oggetto} onChange={e => setOggetto(e.target.value)} placeholder="Oggetto"
+        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+      <textarea value={messaggio} onChange={e => setMessaggio(e.target.value)} rows={5}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+      <div className="flex gap-2">
+        <button onClick={invia} disabled={busy}
+          className="bg-studio text-white rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">
+          {busy ? 'Invio…' : 'Invia email'}
+        </button>
+        <button onClick={() => setOpen(false)} className="text-sm text-gray-500 px-3">Annulla</button>
+      </div>
+      <p className="text-[11px] text-gray-400">Va solo ai condòmini di questo stabile che hanno un indirizzo email. Nessun invio automatico: parte solo ora, su tua conferma.</p>
     </div>
   )
 }
