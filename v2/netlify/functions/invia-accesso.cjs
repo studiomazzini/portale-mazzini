@@ -16,7 +16,7 @@
 
 const SB = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SRV = process.env.SUPABASE_SERVICE_KEY || '';
-const RESEND = process.env.VITE_RESEND_KEY || '';
+const RESEND = process.env.RESEND_KEY || process.env.VITE_RESEND_KEY || '';  // RESEND_KEY: nome corretto (non VITE_, resta lato server)
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const H = { apikey: SRV, Authorization: `Bearer ${SRV}`, 'Content-Type': 'application/json' };
 
