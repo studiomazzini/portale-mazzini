@@ -40,19 +40,23 @@ function Footer() {
 
 export default function Shell({ view, setView, children }) {
   const { user, isAdmin, signOut } = useAuth()
-  const tabs = [
-    { id: 'posizioni', label: 'Posizioni' },
-    { id: 'avvisi', label: 'Avvisi' },
-    { id: 'documenti', label: 'Documenti' },
-    { id: 'segnalazioni', label: 'Segnalazioni' },
-  ]
-  if (isAdmin) tabs.push(
-    { id: 'elenco', label: 'Elenco' },
-    { id: 'scadenze', label: 'Scadenze' },
-    { id: 'morosi', label: 'Morosi' },
-    { id: 'utenti', label: 'Utenti' },
-    { id: 'contatti', label: 'Contatti' },
-  )
+  const tabs = isAdmin
+    ? [
+        { id: 'elenco', label: 'Elenco' },
+        { id: 'scadenze', label: 'Scadenze' },
+        { id: 'morosi', label: 'Morosi' },
+        { id: 'avvisi', label: 'Avvisi' },
+        { id: 'documenti', label: 'Documenti' },
+        { id: 'segnalazioni', label: 'Segnalazioni' },
+        { id: 'utenti', label: 'Utenti' },
+        { id: 'contatti', label: 'Contatti' },
+      ]
+    : [
+        { id: 'posizioni', label: 'Posizioni' },
+        { id: 'avvisi', label: 'Avvisi' },
+        { id: 'documenti', label: 'Documenti' },
+        { id: 'segnalazioni', label: 'Segnalazioni' },
+      ]
 
   return (
     <div className="min-h-screen flex flex-col">

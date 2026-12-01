@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { supabaseConfigured } from './lib/supabase.js'
 import Login from './auth/Login.jsx'
@@ -14,8 +14,13 @@ import Contatti from './pages/Contatti.jsx'
 import Utenti from './pages/Utenti.jsx'
 
 export default function App() {
-  const { session, loading } = useAuth()
-  const [view, setView] = useState('posizioni')
+  const { session, loading, isAdmin } = useAuth()
+  const [view, setViewRaw] = useState('posizioni')
+  const [auto, setAuto] = useState(true)            // true finché l'utente non naviga a mano
+  const setView = v => { setAuto(false); setViewRaw(v) }
+
+  // L'admin non ha "Posizioni": lo portiamo sulla scheda operativa (Elenco).
+  useEffect(() => { if (isAdmin && auto) setViewRaw('elenco') }, [isAdmin, auto])
 
   if (!supabaseConfigured) return <ConfigMancante />
   if (loading) return <Centro>Caricamento…</Centro>

@@ -35,8 +35,28 @@ async function arricchisci(saldi) {
 
 // Le posizioni del condòmino loggato (la RLS restituisce già solo le sue,
 // più — opzione B — gli inquilini delle sue unità).
+// Non usiamo la vista globale v_occupazione_saldo: aggrega TUTTE le rate e i
+// versamenti del DB applicando la RLS riga-per-riga, lentissimo per il condòmino.
+// Interroghiamo solo le righe dei suoi stabili/unità e aggreghiamo qui.
 export async function fetchMiePosizioni() {
-  const saldi = must(await supabase.from('v_occupazione_saldo').select('*'))
+  const occ = must(await supabase.from('occupazioni')
+    .select('cod_sta, cod_gestione, cod_unita, c_cod, ac_cod, ruolo'))
+  if (!occ.length) return []
+  const stas = [...new Set(occ.map(o => o.cod_sta))]
+  const unitas = [...new Set(occ.map(o => o.cod_unita))]
+  const keyset = new Set(occ.map(o => `${o.cod_sta}|${o.cod_gestione}|${o.cod_unita}|${o.c_cod}`))
+  const [ro, ve] = await Promise.all([
+    must(await supabase.from('rate_occupazione').select('cod_sta,cod_gestione,cod_unita,c_cod,importo').in('cod_sta', stas).in('cod_unita', unitas)),
+    must(await supabase.from('versamenti').select('cod_sta,cod_gestione,cod_unita,c_cod,importo').in('cod_sta', stas).in('cod_unita', unitas)),
+  ])
+  const dov = new Map(), ver = new Map()
+  for (const r of ro) { const k = `${r.cod_sta}|${r.cod_gestione}|${r.cod_unita}|${r.c_cod}`; if (keyset.has(k)) dov.set(k, (dov.get(k) || 0) + (Number(r.importo) || 0)) }
+  for (const r of ve) { const k = `${r.cod_sta}|${r.cod_gestione}|${r.cod_unita}|${r.c_cod}`; if (keyset.has(k)) ver.set(k, (ver.get(k) || 0) + (Number(r.importo) || 0)) }
+  const saldi = occ.map(o => {
+    const k = `${o.cod_sta}|${o.cod_gestione}|${o.cod_unita}|${o.c_cod}`
+    const d = dov.get(k) || 0, v = ver.get(k) || 0
+    return { ...o, dovuto: d, versato: v, saldo: d - v }
+  })
   const righe = await arricchisci(saldi)
   righe.sort((a, b) => a.condominio.localeCompare(b.condominio) || (a.cod_unita - b.cod_unita))
   return righe
