@@ -1,0 +1,213 @@
+import { supabase } from './supabase.js'
+import { keyOcc } from './util.js'
+
+function must({ data, error }) { if (error) throw new Error(error.message); return data || [] }
+
+// Mappa codice stabile -> nome condominio (dalla tabella condominii esistente).
+async function mappaCondominii() {
+  const rows = must(await supabase.from('condominii').select('codice, nome'))
+  const m = new Map()
+  for (const c of rows) m.set(String(c.codice), c.nome)
+  return m
+}
+
+// Arricchisce le righe-saldo con unità, nome condominio e nominativo persona.
+// Carica SOLO le persone e le unità referenziate da `saldi` (evita il limite di
+// 1000 righe di default di Supabase, che lasciava alcuni nominativi vuoti).
+async function arricchisci(saldi) {
+  const acs = [...new Set(saldi.map(s => s.ac_cod).filter(x => x != null))]
+  const stas = [...new Set(saldi.map(s => s.cod_sta).filter(x => x != null))]
+  const [unita, persone, condMap] = await Promise.all([
+    stas.length ? must(await supabase.from('unita').select('cod_sta, cod_gestione, cod_unita, interno, descrizione').in('cod_sta', stas)) : [],
+    acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : [],
+    mappaCondominii(),
+  ])
+  const uMap = new Map(unita.map(u => [`${u.cod_sta}|${u.cod_gestione}|${u.cod_unita}`, u]))
+  const pMap = new Map(persone.map(p => [p.ac_cod, p]))
+  return saldi.map(s => ({
+    ...s,
+    key: keyOcc(s),
+    condominio: condMap.get(String(s.cod_sta)) || `Stabile ${s.cod_sta}`,
+    unita: uMap.get(`${s.cod_sta}|${s.cod_gestione}|${s.cod_unita}`) || null,
+    persona: pMap.get(s.ac_cod) || null,
+  }))
+}
+
+// Le posizioni del condòmino loggato (la RLS restituisce già solo le sue,
+// più — opzione B — gli inquilini delle sue unità).
+export async function fetchMiePosizioni() {
+  const saldi = must(await supabase.from('v_occupazione_saldo').select('*'))
+  const righe = await arricchisci(saldi)
+  righe.sort((a, b) => a.condominio.localeCompare(b.condominio) || (a.cod_unita - b.cod_unita))
+  return righe
+}
+
+// Dettaglio di una scheda: rate (scadenzario) + quota dovuta + versamenti.
+export async function fetchDettaglioScheda(o) {
+  const [scad, quote, versamenti] = await Promise.all([
+    must(await supabase.from('rate').select('num_rata, scadenza, descrizione')
+      .eq('cod_sta', o.cod_sta).eq('cod_gestione', o.cod_gestione).order('num_rata')),
+    must(await supabase.from('rate_occupazione').select('num_rata, importo, stato_manuale')
+      .eq('cod_sta', o.cod_sta).eq('cod_gestione', o.cod_gestione).eq('cod_unita', o.cod_unita).eq('c_cod', o.c_cod)),
+    must(await supabase.from('versamenti').select('data, importo, num_rata, descrizione')
+      .eq('cod_sta', o.cod_sta).eq('cod_gestione', o.cod_gestione).eq('cod_unita', o.cod_unita).eq('c_cod', o.c_cod)
+      .order('data')),
+  ])
+  const qMap = new Map(quote.map(q => [q.num_rata, q]))
+  const rate = scad.map(r => ({ ...r, importo: qMap.get(r.num_rata)?.importo ?? null, stato_manuale: qMap.get(r.num_rata)?.stato_manuale ?? null }))
+  return { rate, versamenti }
+}
+
+// --- Admin -----------------------------------------------------------------
+export async function fetchCondominii() {
+  return must(await supabase.from('condominii').select('codice, nome').order('nome'))
+}
+
+// Invia a una persona il link di accesso (via Netlify function, service key lato server).
+export async function inviaAccesso(acCod, email) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/invia-accesso', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ ac_cod: acCod, email, redirectTo: location.origin + '/imposta-password.html' }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
+
+export async function fetchElencoCondominio(codSta) {
+  const saldi = must(await supabase.from('v_occupazione_saldo').select('*').eq('cod_sta', Number(codSta)))
+  const righe = await arricchisci(saldi)
+  righe.sort((a, b) => (a.cod_unita - b.cod_unita) || String(a.c_cod).localeCompare(String(b.c_cod)))
+  return righe
+}
+
+// --- Avvisi -----------------------------------------------------------------
+export async function fetchAvvisi() {
+  return must(await supabase.from('avvisi_v2').select('*, avvisi_allegati_v2(*)').order('creato_il', { ascending: false }))
+}
+export async function creaAvviso({ cod_sta, titolo, testo, files }) {
+  const ins = must(await supabase.from('avvisi_v2').insert({ cod_sta: cod_sta || null, titolo, testo }).select('id'))
+  const id = ins[0].id
+  for (const f of (files || [])) {
+    const path = `${id}/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, '_')}`
+    const up = await supabase.storage.from('avvisi').upload(path, f)
+    if (up.error) throw new Error('Allegato: ' + up.error.message)
+    const a = await supabase.from('avvisi_allegati_v2').insert({ avviso_id: id, path, nome: f.name })
+    if (a.error) throw new Error('Allegato: ' + a.error.message)
+  }
+  // Notifica push ai condòmini dello stabile (best effort: non blocca l'avviso)
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    await fetch('/.netlify/functions/send-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({ cod_sta: cod_sta || null, title: 'Nuovo avviso', body: titolo, url: '/' }),
+    })
+  } catch { /* ignora */ }
+}
+export async function urlAllegatoAvviso(path) {
+  const { data, error } = await supabase.storage.from('avvisi').createSignedUrl(path, 3600)
+  if (error) throw new Error(error.message)
+  return data.signedUrl
+}
+export async function eliminaAvviso(avviso) {
+  const paths = (avviso.avvisi_allegati_v2 || []).map(a => a.path)
+  if (paths.length) { try { await supabase.storage.from('avvisi').remove(paths) } catch {} }  // best effort
+  const { error } = await supabase.from('avvisi_v2').delete().eq('id', avviso.id)   // cascade sugli allegati
+  if (error) throw new Error(error.message)
+}
+
+// --- Segnalazioni -----------------------------------------------------------
+export async function fetchSegnalazioni() {
+  return must(await supabase.from('segnalazioni_v2')
+    .select('*, segnalazioni_allegati_v2(*)').order('creato_il', { ascending: false }))
+}
+
+export async function creaSegnalazione({ cod_sta, cod_unita, ac_cod, oggetto, testo, files }) {
+  const { data: { user } } = await supabase.auth.getUser()
+  const ins = must(await supabase.from('segnalazioni_v2')
+    .insert({ cod_sta: cod_sta || null, cod_unita: cod_unita || null, ac_cod: ac_cod || null, oggetto, testo, creato_da: user.id })
+    .select('id'))
+  const id = ins[0].id
+  for (const f of (files || [])) {
+    const path = `${user.id}/${id}/${Date.now()}_${f.name}`
+    const up = await supabase.storage.from('segnalazioni').upload(path, f)
+    if (up.error) throw new Error('Allegato: ' + up.error.message)
+    const a = await supabase.from('segnalazioni_allegati_v2').insert({ segnalazione_id: id, path, nome: f.name })
+    if (a.error) throw new Error('Allegato: ' + a.error.message)
+  }
+  return id
+}
+
+export async function aggiornaSegnalazione(id, patch) {
+  const { error } = await supabase.from('segnalazioni_v2')
+    .update({ ...patch, aggiornato_il: new Date().toISOString() }).eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function urlAllegato(path) {
+  const { data, error } = await supabase.storage.from('segnalazioni').createSignedUrl(path, 120)
+  if (error) throw new Error(error.message)
+  return data.signedUrl
+}
+
+// Condomìni del condòmino loggato (per il selettore nella nuova segnalazione).
+export async function fetchMieiCondominii() {
+  const righe = await fetchMiePosizioni()
+  const mieAc = new Set((must(await supabase.from('persone').select('ac_cod'))).map(p => p.ac_cod))
+  const map = new Map()
+  for (const r of righe) if (mieAc.has(r.ac_cod) && !map.has(r.cod_sta))
+    map.set(r.cod_sta, { cod_sta: r.cod_sta, cod_unita: r.cod_unita, ac_cod: r.ac_cod, nome: r.condominio })
+  return [...map.values()]
+}
+
+// --- Documenti (riusa le tabelle e i bucket del vecchio portale) ------------
+// docs -> bucket docs-condominiali · general_docs -> bucket docs-generali.
+// La RLS esistente filtra per condominio/ruolo: i download usano il JWT utente.
+async function condominiiFull() {
+  return must(await supabase.from('condominii').select('id, codice, nome').order('nome'))
+}
+export async function fetchCondominiiFull() { return condominiiFull() }
+
+const TABELLE_DOC = [
+  { tabella: 'docs', bucket: 'docs-condominiali', etichetta: 'Documenti' },
+  { tabella: 'general_docs', bucket: 'docs-generali', etichetta: 'Documenti generali' },
+]
+
+// Condòmino: i propri documenti (la RLS restituisce solo i suoi), per condominio.
+export async function fetchMieiDocumenti() {
+  const conds = await condominiiFull()
+  const nomeById = new Map(conds.map(c => [c.id, c.nome]))
+  const parti = await Promise.all(TABELLE_DOC.map(async t => {
+    const rows = must(await supabase.from(t.tabella).select('*').order('uploaded_at', { ascending: false }))
+    return rows.map(d => ({ ...d, bucket: t.bucket, tipo: t.etichetta, condominio: nomeById.get(d.cond_id) || `Cond. ${d.cond_id}` }))
+  }))
+  return parti.flat()
+}
+
+// Admin: documenti di un condominio scelto (per id condominii).
+export async function fetchDocumentiCondominio(condId) {
+  const out = {}
+  for (const t of TABELLE_DOC) {
+    out[t.tabella] = (must(await supabase.from(t.tabella).select('*').eq('cond_id', condId).order('uploaded_at', { ascending: false })))
+      .map(d => ({ ...d, bucket: t.bucket, tipo: t.etichetta }))
+  }
+  return out
+}
+
+export async function urlDocumento(bucket, storagePath) {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(storagePath, 3600)
+  if (error) throw new Error(error.message)
+  return data.signedUrl
+}
+
+export async function caricaDocumento({ tabella, bucket, condId, nome, cat, anno, file }) {
+  const path = `${condId}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, '_')}`
+  const up = await supabase.storage.from(bucket).upload(path, file)
+  if (up.error) throw new Error('Upload: ' + up.error.message)
+  const row = { cond_id: condId, name: nome || file.name, cat, year: anno, size: `${(file.size / 1024).toFixed(0)} KB`, storage_path: path, uploaded_at: new Date().toISOString() }
+  const ins = await supabase.from(tabella).insert(row)
+  if (ins.error) throw new Error(ins.error.message)
+}

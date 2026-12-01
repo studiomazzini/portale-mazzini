@@ -1,0 +1,10 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+# Per lo sviluppo locale con le funzioni: `netlify dev` (al posto di `npm run dev`).
+[dev]
+  command = "npm run dev"
+  targetPort = 5173
+  framework = "#custom"
