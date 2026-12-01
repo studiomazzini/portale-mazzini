@@ -3,9 +3,12 @@ import { keyOcc } from './util.js'
 
 function must({ data, error }) { if (error) throw new Error(error.message); return data || [] }
 
-// Mappa codice stabile -> nome condominio (dalla tabella condominii esistente).
-async function mappaCondominii() {
-  const rows = must(await supabase.from('condominii').select('codice, nome'))
+// Mappa codice stabile -> nome condominio. Con `stas` carica SOLO quei stabili:
+// così il condòmino riceve i nomi dei propri stabili, mai l'anagrafica completa.
+async function mappaCondominii(stas) {
+  let q = supabase.from('condominii').select('codice, nome')
+  if (stas && stas.length) q = q.in('codice', stas)
+  const rows = must(await q)
   const m = new Map()
   for (const c of rows) m.set(String(c.codice), c.nome)
   return m
@@ -20,7 +23,7 @@ async function arricchisci(saldi) {
   const [unita, persone, condMap] = await Promise.all([
     stas.length ? must(await supabase.from('unita').select('cod_sta, cod_gestione, cod_unita, interno, descrizione').in('cod_sta', stas)) : [],
     acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : [],
-    mappaCondominii(),
+    mappaCondominii(stas),
   ])
   const uMap = new Map(unita.map(u => [`${u.cod_sta}|${u.cod_gestione}|${u.cod_unita}`, u]))
   const pMap = new Map(persone.map(p => [p.ac_cod, p]))
@@ -39,6 +42,7 @@ async function arricchisci(saldi) {
 // versamenti del DB applicando la RLS riga-per-riga, lentissimo per il condòmino.
 // Interroghiamo solo le righe dei suoi stabili/unità e aggreghiamo qui.
 export async function fetchMiePosizioni() {
+  await supabase.auth.getSession()   // assicura che il token sia pronto (evita vuoto al primo accesso)
   const occ = must(await supabase.from('occupazioni')
     .select('cod_sta, cod_gestione, cod_unita, c_cod, ac_cod, ruolo'))
   if (!occ.length) return []
@@ -246,7 +250,7 @@ export async function fetchRateInScadenza(giorni = 15) {
     must(await supabase.from('rate_occupazione')
       .select('cod_sta, cod_gestione, num_rata, importo')
       .in('cod_sta', stas).in('num_rata', nums)),
-    mappaCondominii(),
+    mappaCondominii(stas),
   ])
   const agg = new Map()   // cod_sta|cod_gestione|num_rata -> { tot, n }
   for (const o of occ) {
@@ -336,4 +340,21 @@ export async function inviaSollecito(o) {
   const d = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
   return d
+}
+
+// Ricerca condòmini per cognome/nome (admin): restituisce le posizioni (saldo)
+// delle persone che corrispondono, con nominativo, unità e condominio.
+export async function cercaCondomini(q) {
+  const term = (q || '').trim().replace(/[(),*%]/g, ' ').trim()
+  if (term.length < 2) return []
+  const persone = must(await supabase.from('persone').select('ac_cod')
+    .or(`cognome.ilike.*${term}*,nome.ilike.*${term}*`).limit(80))
+  const acs = [...new Set(persone.map(p => p.ac_cod))]
+  if (!acs.length) return []
+  const saldi = must(await supabase.from('v_occupazione_saldo').select('*').in('ac_cod', acs))
+  const righe = await arricchisci(saldi)
+  righe.sort((a, b) =>
+    String(a.persona?.cognome || '').localeCompare(String(b.persona?.cognome || ''), 'it') ||
+    String(a.condominio || '').localeCompare(String(b.condominio || ''), 'it'))
+  return righe
 }

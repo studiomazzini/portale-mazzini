@@ -1,9 +1,11 @@
 import { fetchMiePosizioni } from '../lib/data.js'
 import { supabase } from '../lib/supabase.js'
+import { useAuth } from '../auth/AuthProvider.jsx'
 import { useAsync, fmtEur } from '../lib/util.js'
 import SchedaCard from '../ui/SchedaCard.jsx'
 
 export default function MiePosizioni() {
+  const { session } = useAuth()
   const { data, loading, error } = useAsync(async () => {
     const [righe, mie] = await Promise.all([
       fetchMiePosizioni(),
@@ -11,7 +13,7 @@ export default function MiePosizioni() {
     ])
     const miei = new Set((mie.data || []).map(p => p.ac_cod))
     return { righe, miei }
-  }, [])
+  }, [session?.access_token])   // rilegge quando il token diventa valido (primo accesso / refresh)
 
   if (loading) return <Skeleton />
   if (error) return <Errore testo={error} />
