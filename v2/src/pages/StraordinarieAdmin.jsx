@@ -53,24 +53,72 @@ function CardAdmin({ g, onCambia }) {
       </div>
 
       {g.aperta && (
-        <div className="divide-y divide-gray-50 border border-gray-100 rounded-xl">
-          {g.rate.map(r => (
-            <div key={r.num_rata} className={'flex items-center justify-between gap-3 px-3 py-2 text-sm ' + (r.nascosta ? 'opacity-50' : '')}>
-              <div className="min-w-0">
-                <div className="truncate">Rata {r.num_rata}{r.descrizione ? ' · ' + r.descrizione : ''}{r.nascosta ? ' · (nascosta)' : ''}</div>
-                <div className="text-xs text-gray-400">Scad. {fmtData(r.scadenza)} · {fmtEur(r.importo_totale)}</div>
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-gray-400 mb-1">Schema rate</div>
+          <div className="divide-y divide-gray-50 border border-gray-100 rounded-xl">
+            {g.rate.map(r => (
+              <div key={r.num_rata} className={'flex items-center justify-between gap-3 px-3 py-2 text-sm ' + (r.nascosta ? 'opacity-50' : '')}>
+                <div className="min-w-0">
+                  <div className="truncate">Rata {r.num_rata}{r.descrizione ? ' · ' + r.descrizione : ''}{r.nascosta ? ' · (nascosta)' : ''}</div>
+                  <div className="text-xs text-gray-400">Scad. {fmtData(r.scadenza)} · {fmtEur(r.importo_totale)}</div>
+                </div>
+                <button onClick={() => toggle(r)} disabled={busy === r.num_rata}
+                  className={'text-[11px] px-2 py-1 rounded-lg shrink-0 disabled:opacity-50 ' + (r.nascosta ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600')}>
+                  {r.nascosta ? 'Mostra' : 'Nascondi'}
+                </button>
               </div>
-              <button onClick={() => toggle(r)} disabled={busy === r.num_rata}
-                className={'text-[11px] px-2 py-1 rounded-lg shrink-0 disabled:opacity-50 ' + (r.nascosta ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600')}>
-                {r.nascosta ? 'Mostra' : 'Nascondi'}
-              </button>
-            </div>
-          ))}
-          {g.rate.length === 0 && <div className="px-3 py-3 text-xs text-gray-400">Nessuna rata.</div>}
+            ))}
+            {g.rate.length === 0 && <div className="px-3 py-3 text-xs text-gray-400">Nessuna rata.</div>}
+          </div>
         </div>
       )}
 
+      {g.aperta && <Condomini g={g} />}
+
       <DocsStraord g={g} onCambia={onCambia} />
+    </div>
+  )
+}
+
+function Condomini({ g }) {
+  const [open, setOpen] = useState(false)
+  const lista = g.condomini || []
+  const totDov = lista.reduce((s, c) => s + (Number(c.dovuto) || 0), 0)
+  const totSal = lista.reduce((s, c) => s + (Number(c.saldo) || 0), 0)
+  return (
+    <div>
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center justify-between text-[11px] uppercase tracking-wide text-gray-400 mb-1">
+        <span>Condòmini ({lista.length}) · dovuto {fmtEur(totDov)} · saldo {fmtEur(totSal)}</span>
+        <span>{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="space-y-2">
+          {lista.map(c => (
+            <div key={c.ac_cod} className="border border-gray-100 rounded-xl px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium truncate">{c.nome}</div>
+                  {c.interni && <div className="text-[11px] text-gray-400">int. {c.interni}</div>}
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-xs text-gray-400">dovuto {fmtEur(c.dovuto)} · versato {fmtEur(c.versato)}</div>
+                  <div className={'text-sm font-semibold ' + (Number(c.saldo) > 0.005 ? 'text-rose-600' : 'text-emerald-600')}>saldo {fmtEur(c.saldo)}</div>
+                </div>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {c.rate.map(r => (
+                  <span key={r.num_rata}
+                    className={'text-[11px] px-2 py-0.5 rounded-lg ' + (r.nascosta ? 'bg-gray-50 text-gray-400 line-through' : 'bg-amber-50 text-amber-800')}>
+                    R{r.num_rata} {fmtEur(r.importo)}
+                  </span>
+                ))}
+                {c.rate.length === 0 && <span className="text-[11px] text-gray-400">nessuna rata</span>}
+              </div>
+            </div>
+          ))}
+          {lista.length === 0 && <div className="text-xs text-gray-400">Nessun condòmino con rate.</div>}
+        </div>
+      )}
     </div>
   )
 }

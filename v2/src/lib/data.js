@@ -440,22 +440,53 @@ export async function urlDocStraordinaria(path) {
   return data.signedUrl
 }
 
-// Admin: straordinarie di uno stabile (aperte + chiuse) con rate (flag nascosta) e documenti.
+// Admin: straordinarie di uno stabile (aperte + chiuse) con rate (flag nascosta),
+// dettaglio per singolo condòmino (rate imputate + saldo) e documenti.
 export async function fetchStraordinarieAdmin(codSta) {
   const S = Number(codSta)
   const gest = must(await supabase.from('gestioni_straordinarie').select('*').eq('cod_sta', S))
   if (!gest.length) return []
-  const [rate, quote, docs] = await Promise.all([
+  const [rate, quote, saldi, docs] = await Promise.all([
     must(await supabase.from('rate_straordinaria').select('*').eq('cod_sta', S)),
-    must(await supabase.from('rate_straordinaria_occupazione').select('cod_gestione,num_rata,importo').eq('cod_sta', S)),
+    must(await supabase.from('rate_straordinaria_occupazione').select('cod_gestione,num_rata,importo,ac_cod,cod_unita').eq('cod_sta', S)),
+    must(await supabase.from('v_straord_occ_saldo').select('cod_gestione,ac_cod,dovuto,versato,saldo').eq('cod_sta', S)),
     must(await supabase.from('documenti_straordinaria').select('*').eq('cod_sta', S).order('uploaded_at', { ascending: false })),
   ])
+  const acs = [...new Set(quote.map(q => q.ac_cod).filter(x => x != null))]
+  const unitaCods = [...new Set(quote.map(q => q.cod_unita).filter(x => x != null))]
+  const [persone, unita] = await Promise.all([
+    acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : [],
+    unitaCods.length ? must(await supabase.from('unita').select('cod_sta, cod_unita, interno').eq('cod_sta', S).in('cod_unita', unitaCods)) : [],
+  ])
+  const pMap = new Map(persone.map(p => [p.ac_cod, p]))
+  const uMap = new Map(unita.map(u => [u.cod_unita, u]))
   const perGest = (arr, g) => arr.filter(x => x.cod_gestione === g.cod_gestione)
+
   return gest.map(g => {
     const tot = new Map()
     for (const q of perGest(quote, g)) tot.set(q.num_rata, (tot.get(q.num_rata) || 0) + (Number(q.importo) || 0))
     const righe = perGest(rate, g).sort((a, b) => a.num_rata - b.num_rata).map(r => ({ ...r, importo_totale: tot.get(r.num_rata) ?? 0 }))
-    return { ...g, rate: righe, documenti: perGest(docs, g) }
+
+    // Dettaglio per condòmino: rate imputate (per num_rata) + saldo (esclude le nascoste).
+    const perAc = new Map()   // ac_cod -> { ac_cod, nome, interni:Set, rate:Map(num_rata->importo) }
+    for (const q of perGest(quote, g)) {
+      let c = perAc.get(q.ac_cod)
+      if (!c) { const p = pMap.get(q.ac_cod); c = { ac_cod: q.ac_cod, nome: p ? `${p.cognome || ''} ${p.nome || ''}`.trim() : `AC ${q.ac_cod}`, interni: new Set(), rate: new Map() }; perAc.set(q.ac_cod, c) }
+      if (q.cod_unita != null && uMap.get(q.cod_unita)?.interno) c.interni.add(uMap.get(q.cod_unita).interno)
+      c.rate.set(q.num_rata, (c.rate.get(q.num_rata) || 0) + (Number(q.importo) || 0))
+    }
+    const salAc = new Map()
+    for (const s of perGest(saldi, g)) { const c = salAc.get(s.ac_cod) || { dovuto: 0, versato: 0 }; c.dovuto += Number(s.dovuto) || 0; c.versato += Number(s.versato) || 0; salAc.set(s.ac_cod, c) }
+    const condomini = [...perAc.values()].map(c => {
+      const s = salAc.get(c.ac_cod) || { dovuto: 0, versato: 0 }
+      return {
+        ac_cod: c.ac_cod, nome: c.nome, interni: [...c.interni].join(', '),
+        rate: righe.map(r => ({ num_rata: r.num_rata, scadenza: r.scadenza, nascosta: r.nascosta, importo: c.rate.get(r.num_rata) ?? 0 })),
+        dovuto: s.dovuto, versato: s.versato, saldo: s.dovuto - s.versato,
+      }
+    }).sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+
+    return { ...g, rate: righe, condomini, documenti: perGest(docs, g) }
   }).sort((a, b) => (Number(b.aperta) - Number(a.aperta)) || String(a.nome || '').localeCompare(String(b.nome || '')))
 }
 
