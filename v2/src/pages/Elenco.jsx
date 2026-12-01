@@ -47,24 +47,30 @@ export default function Elenco() {
   const [q, setQ] = useState('')
   const [qDeb, setQDeb] = useState('')
   useEffect(() => { const t = setTimeout(() => setQDeb(q), 300); return () => clearTimeout(t) }, [q])
-  const ricerca = qDeb.trim().length >= 2
+  const termine = qDeb.trim()
 
   return (
     <div className="space-y-4">
-      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca un condòmino per cognome o nome…"
+      <input value={q} onChange={e => setQ(e.target.value)}
+        placeholder={sel ? 'Cerca per cognome in questo stabile…' : 'Cerca un condòmino per cognome (tutti gli stabili)…'}
         className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm" />
 
-      {ricerca ? (
-        <Ricerca q={qDeb.trim()} />
+      <select value={sel} onChange={e => setSel(e.target.value)}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+        <option value="">{loading ? 'Carico i condomìni…' : 'Tutti gli stabili (scegli per filtrare)…'}</option>
+        {(condominii || []).map(c => <option key={c.codice} value={c.codice}>{c.nome} ({c.codice})</option>)}
+      </select>
+
+      {sel ? (
+        // Stabile selezionato: elenco dello stabile, eventualmente filtrato per nome
+        <ElencoCondominio codSta={sel} filtro={termine} />
+      ) : termine.length >= 2 ? (
+        // Nessuno stabile: ricerca globale per cognome
+        <Ricerca q={termine} />
       ) : (
-        <>
-          <select value={sel} onChange={e => setSel(e.target.value)}
-            className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
-            <option value="">{loading ? 'Carico i condomìni…' : 'Scegli un condominio…'}</option>
-            {(condominii || []).map(c => <option key={c.codice} value={c.codice}>{c.nome} ({c.codice})</option>)}
-          </select>
-          {sel && <ElencoCondominio codSta={sel} />}
-        </>
+        <p className="text-sm text-gray-400 text-center py-6">
+          Scegli uno stabile per vederne l'elenco, oppure cerca un condòmino per cognome.
+        </p>
       )}
     </div>
   )
@@ -84,14 +90,18 @@ function Ricerca({ q }) {
   )
 }
 
-function ElencoCondominio({ codSta }) {
+function ElencoCondominio({ codSta, filtro }) {
   const { data, loading, error } = useAsync(() => fetchElencoCondominio(codSta), [codSta])
   if (loading) return <p className="text-sm text-gray-400">Carico…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
 
   const attivi = data.filter(r => !String(r.ruolo || '').startsWith('ex_'))
-  const totDov = attivi.reduce((s, r) => s + (Number(r.dovuto) || 0), 0)
-  const totVer = attivi.reduce((s, r) => s + (Number(r.versato) || 0), 0)
+  const t = (filtro || '').trim().toLowerCase()
+  const visibili = t
+    ? attivi.filter(r => `${r.persona?.cognome || ''} ${r.persona?.nome || ''}`.toLowerCase().includes(t))
+    : attivi
+  const totDov = visibili.reduce((s, r) => s + (Number(r.dovuto) || 0), 0)
+  const totVer = visibili.reduce((s, r) => s + (Number(r.versato) || 0), 0)
 
   return (
     <div className="space-y-3">
@@ -101,8 +111,12 @@ function ElencoCondominio({ codSta }) {
         <Tile label="Saldo" v={fmtEur(totDov - totVer)} rosso={totDov - totVer > 0.005} />
       </div>
       <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
-        {attivi.map(r => <RigaCondomino key={r.key} r={r} />)}
-        {attivi.length === 0 && <div className="px-4 py-6 text-sm text-gray-400 text-center">Nessuna posizione attiva.</div>}
+        {visibili.map(r => <RigaCondomino key={r.key} r={r} />)}
+        {visibili.length === 0 && (
+          <div className="px-4 py-6 text-sm text-gray-400 text-center">
+            {t ? `Nessun condòmino in questo stabile per “${filtro.trim()}”.` : 'Nessuna posizione attiva.'}
+          </div>
+        )}
       </div>
     </div>
   )
