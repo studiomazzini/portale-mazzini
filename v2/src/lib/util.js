@@ -5,6 +5,17 @@ export const fmtData = d => (d ? new Date(d).toLocaleDateString('it-IT') : '—'
 export const nomePersona = p => [p?.cognome, p?.nome].filter(Boolean).join(' ').trim() || '—'
 export const keyOcc = o => `${o.cod_sta}|${o.cod_gestione}|${o.cod_unita}|${o.c_cod}`
 
+// Etichetta unità: mostra SEMPRE il n° unità di YStabili (cod_unita),
+// seguito da eventuale descrizione o interno quando presenti.
+export const unitaLabel = (o) => {
+  const n = o?.cod_unita ?? o?.unita?.cod_unita
+  const base = n != null ? `Unità ${n}` : 'Unità —'
+  const d = o?.unita?.descrizione
+  const i = o?.unita?.interno
+  const extra = d || (i != null && i !== '' ? `int. ${i}` : '')
+  return extra ? `${base} · ${extra}` : base
+}
+
 const RUOLO_LABEL = {
   proprietario: 'Proprietario', inquilino: 'Inquilino', usufruttuario: 'Usufruttuario',
   nudo_proprietario: 'Nudo proprietario', ex_proprietario: 'Ex proprietario', ex_inquilino: 'Ex inquilino',

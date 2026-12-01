@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fetchCondominii, fetchMorosiCondominio, inviaSollecito } from '../lib/data.js'
-import { useAsync, fmtEur, nomePersona, ruoloLabel } from '../lib/util.js'
+import { useAsync, fmtEur, nomePersona, ruoloLabel, unitaLabel } from '../lib/util.js'
 
 export default function Morosi() {
   const { data: condominii, loading } = useAsync(fetchCondominii, [])
@@ -71,7 +71,7 @@ function MorosiCondominio({ codSta }) {
                 <div className="min-w-0">
                   <div className="text-sm font-medium truncate">{nomePersona(r.persona)}</div>
                   <div className="text-xs text-gray-400 truncate">
-                    {(r.unita?.descrizione || `Unità ${r.cod_unita}`)} · {ruoloLabel(r.ruolo)}
+                    {unitaLabel(r)} · {ruoloLabel(r.ruolo)}
                   </div>
                 </div>
                 <div className="text-right shrink-0 space-y-0.5">

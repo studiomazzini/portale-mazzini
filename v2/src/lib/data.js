@@ -468,11 +468,11 @@ export async function fetchStraordinarieAdmin(codSta) {
     const righe = perGest(rate, g).sort((a, b) => a.num_rata - b.num_rata).map(r => ({ ...r, importo_totale: tot.get(r.num_rata) ?? 0 }))
 
     // Dettaglio per condòmino: rate imputate (per num_rata) + saldo (esclude le nascoste).
-    const perAc = new Map()   // ac_cod -> { ac_cod, nome, interni:Set, rate:Map(num_rata->importo) }
+    const perAc = new Map()   // ac_cod -> { ac_cod, nome, unita:Set, interni:Set, rate:Map(num_rata->importo) }
     for (const q of perGest(quote, g)) {
       let c = perAc.get(q.ac_cod)
-      if (!c) { const p = pMap.get(q.ac_cod); c = { ac_cod: q.ac_cod, nome: p ? `${p.cognome || ''} ${p.nome || ''}`.trim() : `AC ${q.ac_cod}`, interni: new Set(), rate: new Map() }; perAc.set(q.ac_cod, c) }
-      if (q.cod_unita != null && uMap.get(q.cod_unita)?.interno) c.interni.add(uMap.get(q.cod_unita).interno)
+      if (!c) { const p = pMap.get(q.ac_cod); c = { ac_cod: q.ac_cod, nome: p ? `${p.cognome || ''} ${p.nome || ''}`.trim() : `AC ${q.ac_cod}`, unita: new Set(), interni: new Set(), rate: new Map() }; perAc.set(q.ac_cod, c) }
+      if (q.cod_unita != null) { c.unita.add(q.cod_unita); if (uMap.get(q.cod_unita)?.interno) c.interni.add(uMap.get(q.cod_unita).interno) }
       c.rate.set(q.num_rata, (c.rate.get(q.num_rata) || 0) + (Number(q.importo) || 0))
     }
     const salAc = new Map()
@@ -480,7 +480,8 @@ export async function fetchStraordinarieAdmin(codSta) {
     const condomini = [...perAc.values()].map(c => {
       const s = salAc.get(c.ac_cod) || { dovuto: 0, versato: 0 }
       return {
-        ac_cod: c.ac_cod, nome: c.nome, interni: [...c.interni].join(', '),
+        ac_cod: c.ac_cod, nome: c.nome,
+        unita: [...c.unita].sort((a, b) => a - b).join(', '), interni: [...c.interni].join(', '),
         rate: righe.map(r => ({ num_rata: r.num_rata, scadenza: r.scadenza, nascosta: r.nascosta, importo: c.rate.get(r.num_rata) ?? 0 })),
         dovuto: s.dovuto, versato: s.versato, saldo: s.dovuto - s.versato,
       }

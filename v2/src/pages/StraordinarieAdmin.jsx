@@ -98,7 +98,7 @@ function Condomini({ g }) {
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-sm font-medium truncate">{c.nome}</div>
-                  {c.interni && <div className="text-[11px] text-gray-400">int. {c.interni}</div>}
+                  {c.unita && <div className="text-[11px] text-gray-400">Unità {c.unita}{c.interni ? ` · int. ${c.interni}` : ''}</div>}
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-xs text-gray-400">dovuto {fmtEur(c.dovuto)} · versato {fmtEur(c.versato)}</div>

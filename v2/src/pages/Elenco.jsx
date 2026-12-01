@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchCondominii, fetchElencoCondominio, inviaAccesso, cercaCondomini } from '../lib/data.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
-import { useAsync, fmtEur, nomePersona, ruoloLabel, statoSaldo } from '../lib/util.js'
+import { useAsync, fmtEur, nomePersona, ruoloLabel, statoSaldo, unitaLabel } from '../lib/util.js'
 import Anagrafica from './Anagrafica.jsx'
 
 async function inviaAccessoRiga(r) {
@@ -24,7 +24,7 @@ function RigaCondomino({ r, showCondominio }) {
             {nomePersona(r.persona)} <span className="text-gray-300">{open ? '▾' : '▸'}</span>
           </button>
           <div className="text-xs text-gray-400 truncate">
-            {showCondominio ? `${r.condominio} · ` : ''}{(r.unita?.descrizione || `Unità ${r.cod_unita}`)} · {ruoloLabel(r.ruolo)}
+            {showCondominio ? `${r.condominio} · ` : ''}{unitaLabel(r)} · {ruoloLabel(r.ruolo)}
           </div>
           {!isEx && (
             <button onClick={() => inviaAccessoRiga(r)} className="text-[11px] text-sky-700 hover:underline mt-0.5">Invia accesso</button>

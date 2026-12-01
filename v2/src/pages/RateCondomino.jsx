@@ -30,14 +30,17 @@ function UtentiStabile({ codSta, onPick }) {
   if (loading) return <p className="text-sm text-gray-400">Carico gli utenti…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
 
-  // Utenti unici dello stabile (una voce per persona), ordinati per cognome.
-  const persone = []; const seen = new Set()
+  // Utenti unici dello stabile (una voce per persona), con i n° unità YStabili.
+  const map = new Map()   // ac_cod -> { ac_cod, nome, unita:Set }
   for (const r of (data || [])) {
-    if (r.ac_cod == null || seen.has(r.ac_cod)) continue
-    seen.add(r.ac_cod)
-    persone.push({ ac_cod: r.ac_cod, nome: nomePersona(r.persona), interno: r.unita?.interno || '' })
+    if (r.ac_cod == null) continue
+    let p = map.get(r.ac_cod)
+    if (!p) { p = { ac_cod: r.ac_cod, nome: nomePersona(r.persona), unita: new Set() }; map.set(r.ac_cod, p) }
+    if (r.cod_unita != null) p.unita.add(r.cod_unita)
   }
-  persone.sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+  const persone = [...map.values()]
+    .map(p => ({ ...p, unita: [...p.unita].sort((a, b) => a - b) }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
 
   const term = q.trim().toLowerCase()
   const vis = term ? persone.filter(p => p.nome.toLowerCase().includes(term)) : persone
@@ -53,7 +56,7 @@ function UtentiStabile({ codSta, onPick }) {
           {vis.map(p => (
             <button key={p.ac_cod} onClick={() => onPick(p)} className="w-full text-left px-4 py-2.5 hover:bg-gray-50 flex items-center justify-between gap-2">
               <span className="text-sm font-medium truncate">{p.nome}</span>
-              {p.interno && <span className="text-xs text-gray-400 shrink-0">int. {p.interno}</span>}
+              {p.unita.length > 0 && <span className="text-xs text-gray-400 shrink-0">Unità {p.unita.join(', ')}</span>}
             </button>
           ))}
         </div>
@@ -97,7 +100,7 @@ function Blocco({ titolo, righe, tipo }) {
               <div className="text-xs text-gray-500 truncate mt-0.5">
                 <span className={'text-[10px] px-1.5 py-0.5 rounded ' + badge}>{tipo === 'str' ? 'Straordinaria' : 'Ordinaria'}</span>
                 {tipo === 'str' && g.nome ? ' · ' + g.nome : ''}
-                {tipo === 'ord' ? ' · ' + ruoloLabel(g.ruolo) : ''}
+                {tipo === 'ord' ? ` · Unità ${g.cod_unita} · ${ruoloLabel(g.ruolo)}` : ''}
               </div>
             </div>
             <div className="text-right shrink-0">

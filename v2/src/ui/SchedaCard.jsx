@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fetchDettaglioScheda } from '../lib/data.js'
-import { fmtEur, fmtData, nomePersona, ruoloLabel, statoSaldo } from '../lib/util.js'
+import { fmtEur, fmtData, nomePersona, ruoloLabel, statoSaldo, unitaLabel } from '../lib/util.js'
 
 export default function SchedaCard({ scheda, mostraNominativo, badgeInquilino }) {
   const [open, setOpen] = useState(false)
@@ -17,7 +17,7 @@ export default function SchedaCard({ scheda, mostraNominativo, badgeInquilino })
     }
   }
 
-  const unitaTxt = scheda.unita?.descrizione || (scheda.unita?.interno != null ? `Interno ${scheda.unita.interno}` : `Unità ${scheda.cod_unita}`)
+  const unitaTxt = unitaLabel(scheda)
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
