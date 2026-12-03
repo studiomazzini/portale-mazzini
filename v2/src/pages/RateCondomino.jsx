@@ -110,9 +110,21 @@ function Blocco({ titolo, righe, tipo }) {
           </div>
           <div className="divide-y divide-gray-50 border border-gray-100 rounded-xl">
             {g.rate.map(r => (
-              <div key={r.num_rata} className="flex items-center justify-between px-3 py-1.5 text-sm">
-                <span className="min-w-0 truncate">Rata {r.num_rata}{r.descrizione ? ' · ' + r.descrizione : ''}<span className="text-gray-400"> · Scad. {fmtData(r.scadenza)}</span></span>
-                <strong>{fmtEur(r.importo ?? 0)}</strong>
+              <div key={r.num_rata} className="px-3 py-1.5 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">Rata {r.num_rata}{r.descrizione ? ' · ' + r.descrizione : ''}<span className="text-gray-400"> · Scad. {fmtData(r.scadenza)}</span></span>
+                  <strong>{fmtEur(r.importo ?? 0)}</strong>
+                </div>
+                {(r.versamenti || []).length > 0 && (
+                  <div className="mt-0.5 space-y-0.5">
+                    {r.versamenti.map((v, j) => (
+                      <div key={j} className="flex items-center justify-between gap-2 text-xs text-emerald-700">
+                        <span className="min-w-0 truncate">↳ Versato il {fmtData(v.data)}</span>
+                        <span className="font-semibold">{fmtEur(v.importo)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {g.rate.length === 0 && <div className="px-3 py-2 text-xs text-gray-400">Nessuna rata.</div>}

@@ -545,17 +545,24 @@ export async function fetchRateCondomino(acCod) {
   for (const o of occ) {
     const det = await fetchDettaglioScheda(o)
     const s = sOrd.get(sKey(o)) || {}
+    // Abbina i versamenti alla rispettiva rata (per num_rata).
+    const vMap = new Map()
+    for (const v of det.versamenti) { const arr = vMap.get(v.num_rata) || []; arr.push({ data: v.data, importo: v.importo, descrizione: v.descrizione }); vMap.set(v.num_rata, arr) }
     ordinarie.push({
       cod_sta: o.cod_sta, cod_gestione: o.cod_gestione, cod_unita: o.cod_unita, c_cod: o.c_cod, ruolo: o.ruolo,
       condominio: condMap.get(String(o.cod_sta)) || `Stabile ${o.cod_sta}`,
-      rate: det.rate, dovuto: Number(s.dovuto) || 0, versato: Number(s.versato) || 0, saldo: Number(s.saldo) || 0,
+      rate: det.rate.map(r => ({ ...r, versamenti: vMap.get(r.num_rata) || [] })),
+      dovuto: Number(s.dovuto) || 0, versato: Number(s.versato) || 0, saldo: Number(s.saldo) || 0,
     })
   }
 
-  const [rateStr, gestStr] = await Promise.all([
+  const [rateStr, gestStr, versStr] = await Promise.all([
     rso.length ? must(await supabase.from('rate_straordinaria').select('cod_sta,cod_gestione,num_rata,scadenza,descrizione,nascosta').in('cod_sta', stas)) : [],
     rso.length ? must(await supabase.from('gestioni_straordinarie').select('cod_sta,cod_gestione,nome').in('cod_sta', stas)) : [],
+    rso.length ? must(await supabase.from('versamenti_straordinaria').select('cod_sta,cod_gestione,num_rata,importo,data').eq('ac_cod', AC)) : [],
   ])
+  const vStrMap = new Map()
+  for (const v of versStr) { const k = `${v.cod_sta}|${v.cod_gestione}|${v.num_rata}`; const arr = vStrMap.get(k) || []; arr.push({ data: v.data, importo: v.importo }); vStrMap.set(k, arr) }
   const impStr = new Map()
   for (const q of rso) { const k = `${q.cod_sta}|${q.cod_gestione}|${q.num_rata}`; impStr.set(k, (impStr.get(k) || 0) + (Number(q.importo) || 0)) }
   const nomeMap = new Map(gestStr.map(g => [`${g.cod_sta}|${g.cod_gestione}`, g.nome]))
@@ -565,7 +572,7 @@ export async function fetchRateCondomino(acCod) {
   const straordinarie = gestKeys.map(k => {
     const [cs, cg] = k.split('|').map(Number)
     const rate = rateStr.filter(r => r.cod_sta === cs && r.cod_gestione === cg && !r.nascosta).sort((a, b) => a.num_rata - b.num_rata)
-      .map(r => ({ ...r, importo: impStr.get(`${cs}|${cg}|${r.num_rata}`) ?? 0 }))
+      .map(r => ({ ...r, importo: impStr.get(`${cs}|${cg}|${r.num_rata}`) ?? 0, versamenti: vStrMap.get(`${cs}|${cg}|${r.num_rata}`) || [] }))
     const sal = sStr.get(k) || { dovuto: 0, versato: 0 }
     return { cod_sta: cs, cod_gestione: cg, nome: nomeMap.get(k), condominio: condMap.get(String(cs)) || `Stabile ${cs}`, rate, dovuto: sal.dovuto, versato: sal.versato, saldo: sal.dovuto - sal.versato }
   }).sort((a, b) => a.condominio.localeCompare(b.condominio))
