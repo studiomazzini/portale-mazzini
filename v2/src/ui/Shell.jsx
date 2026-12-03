@@ -51,6 +51,7 @@ export default function Shell({ view, setView, children }) {
         { id: 'documenti', label: 'Documenti' },
         { id: 'segnalazioni', label: 'Segnalazioni' },
         { id: 'utenti', label: 'Gestione accessi' },
+        { id: 'dati-stabili', label: 'Dati stabili' },
         { id: 'contatti', label: 'Contatti' },
       ]
     : [

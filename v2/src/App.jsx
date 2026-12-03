@@ -15,6 +15,7 @@ import RateCondomino from './pages/RateCondomino.jsx'
 import Contatti from './pages/Contatti.jsx'
 import Utenti from './pages/Utenti.jsx'
 import DatiCondominio from './pages/DatiCondominio.jsx'
+import DatiStabili from './pages/DatiStabili.jsx'
 
 export default function App() {
   const { session, loading, isAdmin } = useAuth()
@@ -42,6 +43,7 @@ export default function App() {
         : view === 'contatti' ? <Contatti />
         : view === 'utenti' ? <Utenti />
         : view === 'condominio' ? <DatiCondominio />
+        : view === 'dati-stabili' ? <DatiStabili />
         : <MiePosizioni />}
     </Shell>
   )

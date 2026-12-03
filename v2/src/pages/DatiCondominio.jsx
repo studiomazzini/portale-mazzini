@@ -29,7 +29,7 @@ function Riga({ label, children }) {
   )
 }
 
-function CardStabile({ c }) {
+export function CardStabile({ c }) {
   const indirizzo = [c.via, [c.cap, c.localita || c.citta].filter(Boolean).join(' ')].filter(Boolean).join(' · ')
   const haBanca = c.iban || c.istituto
   return (
