@@ -97,6 +97,16 @@ export async function fetchDettaglioScheda(o) {
   return { rate, versamenti }
 }
 
+// Dati dei condomìni del condòmino loggato (sola lettura): codice fiscale,
+// indirizzo e coordinate bancarie. La RLS (condominii_sel) restituisce già
+// solo gli stabili dove la persona è presente. I dati arrivano da YStabili.
+export async function fetchMieiStabili() {
+  const rows = must(await supabase.from('condominii')
+    .select('codice, nome, cod_fiscale, via, cap, localita, citta, istituto, iban, sia, intestazione')
+    .order('nome'))
+  return rows
+}
+
 // --- Admin -----------------------------------------------------------------
 export async function fetchCondominii() {
   return must(await supabase.from('condominii').select('codice, nome').order('nome'))

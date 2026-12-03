@@ -55,6 +55,7 @@ export default function Shell({ view, setView, children }) {
       ]
     : [
         { id: 'posizioni', label: 'Posizioni' },
+        { id: 'condominio', label: 'Il condominio' },
         { id: 'avvisi', label: 'Avvisi' },
         { id: 'documenti', label: 'Documenti' },
         { id: 'segnalazioni', label: 'Segnalazioni' },

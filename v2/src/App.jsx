@@ -14,6 +14,7 @@ import StraordinarieAdmin from './pages/StraordinarieAdmin.jsx'
 import RateCondomino from './pages/RateCondomino.jsx'
 import Contatti from './pages/Contatti.jsx'
 import Utenti from './pages/Utenti.jsx'
+import DatiCondominio from './pages/DatiCondominio.jsx'
 
 export default function App() {
   const { session, loading, isAdmin } = useAuth()
@@ -40,6 +41,7 @@ export default function App() {
         : view === 'rate' ? <RateCondomino />
         : view === 'contatti' ? <Contatti />
         : view === 'utenti' ? <Utenti />
+        : view === 'condominio' ? <DatiCondominio />
         : <MiePosizioni />}
     </Shell>
   )
