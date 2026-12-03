@@ -205,6 +205,19 @@ export async function aggiornaSegnalazione(id, patch) {
   if (error) throw new Error(error.message)
 }
 
+// Invia al condòmino, via email, la risposta dello studio alla segnalazione.
+export async function inviaRispostaSegnalazione(id) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/risposta-segnalazione', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ id }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
+
 export async function urlAllegato(path) {
   const { data, error } = await supabase.storage.from('segnalazioni').createSignedUrl(path, 120)
   if (error) throw new Error(error.message)

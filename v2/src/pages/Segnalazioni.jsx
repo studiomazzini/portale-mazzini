@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
+import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaRispostaSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
 import { useAsync, fmtData } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 
@@ -30,7 +30,16 @@ function SegnCard({ s, isAdmin, onChange }) {
 
   async function salva(stato) {
     setBusy(true)
-    try { await aggiornaSegnalazione(s.id, { stato, risposta }); onChange() }
+    const nuova = risposta.trim()
+    const cambiata = nuova && nuova !== (s.risposta || '').trim()   // invia l'email solo se la risposta è nuova/modificata
+    try {
+      await aggiornaSegnalazione(s.id, { stato, risposta })
+      if (cambiata) {
+        try { await inviaRispostaSegnalazione(s.id) }
+        catch (e) { alert('Risposta salvata, ma email al condòmino non inviata: ' + e.message) }
+      }
+      onChange()
+    }
     catch (e) { alert(e.message) } finally { setBusy(false) }
   }
   async function apri(path) { try { window.open(await urlAllegato(path), '_blank') } catch (e) { alert(e.message) } }
