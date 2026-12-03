@@ -47,7 +47,7 @@ function GestioneStabile({ codSta, nomeStabile }) {
 
   const setB = (k, v) => setBusy(p => ({ ...p, [k]: v }))
   const entrati = rows.filter(r => r.entrato).length
-  const senzaAccessoConEmail = rows.filter(r => !r.entrato && r.email && !r.bannato)
+  const senzaAccessoConEmail = rows.filter(r => !r.entrato && r.email)
   const senzaEmail = rows.filter(r => !r.entrato && !r.email).length
   const incerto = rows.some(r => r.statoIncerto)
 
@@ -107,8 +107,8 @@ function GestioneStabile({ codSta, nomeStabile }) {
         <select value={filtro} onChange={e => setFiltro(e.target.value)}
           className="border border-gray-200 rounded-xl px-2 py-2 text-sm bg-white">
           <option value="tutti">Tutti</option>
-          <option value="con">Hanno effettuato l'accesso</option>
-          <option value="senza">Mai entrati</option>
+          <option value="con">Attivi</option>
+          <option value="senza">Inattivi</option>
         </select>
       </div>
       <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
@@ -121,7 +121,7 @@ function GestioneStabile({ codSta, nomeStabile }) {
               <div className="text-xs text-gray-400 truncate">{r.email || '— nessuna email —'}</div>
               <div className="flex gap-3 mt-0.5">
                 <button onClick={() => invia(r)} disabled={busy[r.ac_cod] || !!mass}
-                  className="text-[11px] text-sky-700 hover:underline disabled:opacity-50">{r.entrato || r.invitato ? 'Reinvia accesso' : 'Invia accesso'}</button>
+                  className="text-[11px] text-sky-700 hover:underline disabled:opacity-50">{r.entrato ? 'Reinvia accesso' : 'Invia accesso'}</button>
                 {(r.entrato || r.bannato) && (
                   <button onClick={() => toggle(r)} disabled={busy[r.ac_cod] || !!mass}
                     className={'text-[11px] hover:underline disabled:opacity-50 ' + (r.bannato ? 'text-emerald-600' : 'text-rose-600')}>
@@ -135,9 +135,7 @@ function GestioneStabile({ codSta, nomeStabile }) {
                 ? <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">Disattivato</span>
                 : r.entrato
                   ? <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Attivo</span>
-                  : r.invitato
-                    ? <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">Invitato</span>
-                    : <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Mai entrato</span>}
+                  : <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Inattivo</span>}
             </div>
           </div>
         ))}
