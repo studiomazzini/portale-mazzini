@@ -441,7 +441,10 @@ export async function fetchStraordinarieCondomino() {
       condominio: condMap.get(String(g.cod_sta)) || `Stabile ${g.cod_sta}`,
       rate: righe, dovuto, versato, saldo: dovuto - versato, documenti: perGest(docs, g),
     }
-  }).sort((a, b) => (Number(b.aperta) - Number(a.aperta)) || a.condominio.localeCompare(b.condominio))
+  })
+    // Al condòmino mostriamo solo le straordinarie aperte, o quelle chiuse ma con documenti.
+    .filter(g => g.aperta || (g.documenti && g.documenti.length > 0))
+    .sort((a, b) => (Number(b.aperta) - Number(a.aperta)) || a.condominio.localeCompare(b.condominio))
 }
 
 export async function urlDocStraordinaria(path) {
