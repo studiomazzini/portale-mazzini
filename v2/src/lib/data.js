@@ -187,6 +187,15 @@ export async function creaSegnalazione({ cod_sta, cod_unita, ac_cod, oggetto, te
     const a = await supabase.from('segnalazioni_allegati_v2').insert({ segnalazione_id: id, path, nome: f.name })
     if (a.error) throw new Error('Allegato: ' + a.error.message)
   }
+  // Avvisa lo studio via email (best effort: non blocca la segnalazione).
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    await fetch('/.netlify/functions/notifica-segnalazione', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify({ id }),
+    })
+  } catch { /* ignora */ }
   return id
 }
 
