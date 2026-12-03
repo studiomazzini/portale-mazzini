@@ -337,19 +337,45 @@ export async function fetchUtentiStabile(codSta) {
   const loginIds = [...new Set(persone.map(p => p.login_id).filter(Boolean))]
   const logins = loginIds.length ? must(await supabase.from('login').select('id, email, attivo').in('id', loginIds)) : []
   const lMap = new Map(logins.map(l => [l.id, l]))
+
+  // Stato REALE di accesso (last_sign_in_at) letto lato server: la presenza di un
+  // login_id NON basta, perché è assegnato in massa (pre-provisioning).
+  let stati = {}, incerto = false
+  try { stati = await fetchStatoAccessi(loginIds) } catch { incerto = true }
+
   return persone.map(p => {
     const l = p.login_id ? lMap.get(p.login_id) : null
+    const s = p.login_id ? stati[p.login_id] : null
+    const entrato = s ? !!s.entrato : false
     return {
       ac_cod: p.ac_cod, cognome: p.cognome, nome: p.nome,
       email: p.email || (l && l.email) || '',
       login_id: p.login_id || null,
-      ha_accesso: !!p.login_id,
-      attivo: l ? l.attivo !== false : false,
+      entrato,                                  // ha effettuato almeno un accesso
+      invitato: s ? !!s.invitato : false,       // email reale impostata (probabile invito)
+      ha_accesso: entrato,                       // "con accesso" = è davvero entrato
+      bannato: l ? l.attivo === false : false,   // accesso disabilitato dall'admin
+      statoIncerto: incerto && !!p.login_id,     // stato server non verificabile ora
       unita: [...(unitaPerAc.get(p.ac_cod) || [])].sort((a, b) => a - b),
     }
   }).sort((a, b) =>
     String(a.cognome || '').localeCompare(String(b.cognome || ''), 'it') ||
     String(a.nome || '').localeCompare(String(b.nome || ''), 'it'))
+}
+
+// Stato di accesso reale degli account auth (via Netlify function, service key).
+export async function fetchStatoAccessi(loginIds) {
+  const ids = [...new Set((loginIds || []).filter(Boolean))]
+  if (!ids.length) return {}
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/stato-accessi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ login_ids: ids }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Errore ${res.status}`)
+  const d = await res.json()
+  return d.stati || {}
 }
 
 export async function cambiaStatoAccesso(login_id, azione) {
