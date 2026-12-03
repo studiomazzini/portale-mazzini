@@ -107,6 +107,13 @@ export async function fetchMieiStabili() {
   return rows
 }
 
+// Data dell'ultimo aggiornamento REALE dei versamenti (impostata dal sync solo
+// quando i versamenti variano). Null finché il sync non l'ha ancora scritta.
+export async function fetchVersamentiAggiornati() {
+  const rows = must(await supabase.from('sync_meta').select('versamenti_aggiornati_il').eq('id', 1))
+  return rows[0]?.versamenti_aggiornati_il || null
+}
+
 // --- Admin -----------------------------------------------------------------
 export async function fetchCondominii() {
   return must(await supabase.from('condominii').select('codice, nome').order('nome'))

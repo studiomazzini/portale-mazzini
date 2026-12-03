@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { fetchMiePosizioni } from '../lib/data.js'
+import { fetchMiePosizioni, fetchVersamentiAggiornati } from '../lib/data.js'
 import { supabase } from '../lib/supabase.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
-import { useAsync, fmtEur } from '../lib/util.js'
+import { useAsync, fmtEur, fmtData } from '../lib/util.js'
 import SchedaCard from '../ui/SchedaCard.jsx'
 import Anagrafica from './Anagrafica.jsx'
 import StraordinarieCondomino from './Straordinaria.jsx'
@@ -10,17 +10,18 @@ import StraordinarieCondomino from './Straordinaria.jsx'
 export default function MiePosizioni() {
   const { session } = useAuth()
   const { data, loading, error } = useAsync(async () => {
-    const [righe, mie] = await Promise.all([
+    const [righe, mie, versAgg] = await Promise.all([
       fetchMiePosizioni(),
       supabase.from('persone').select('ac_cod'),
+      fetchVersamentiAggiornati().catch(() => null),
     ])
     const miei = new Set((mie.data || []).map(p => p.ac_cod))
-    return { righe, miei }
+    return { righe, miei, versAgg }
   }, [session?.access_token])   // rilegge quando il token diventa valido (primo accesso / refresh)
 
   if (loading) return <Skeleton />
   if (error) return <Errore testo={error} />
-  const { righe, miei } = data
+  const { righe, miei, versAgg } = data
   if (!righe.length) return <Vuoto />
 
   const mie = righe.filter(r => miei.has(r.ac_cod))
@@ -36,6 +37,8 @@ export default function MiePosizioni() {
         </div>
         <div className="text-xs opacity-70">{mie.length} posizion{mie.length === 1 ? 'e' : 'i'}</div>
       </div>
+
+      {versAgg && <div className="text-[11px] text-gray-400 -mt-2">Versamenti aggiornati al {fmtData(versAgg)}</div>}
 
       <DatiMiei acCods={[...miei]} />
 
