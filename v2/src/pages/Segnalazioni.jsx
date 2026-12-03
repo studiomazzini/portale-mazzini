@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaRispostaSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
-import { useAsync, fmtData } from '../lib/util.js'
+import { useAsync, fmtData, nomePersona } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 
 const STATO = {
@@ -51,6 +51,11 @@ function SegnCard({ s, isAdmin, onChange }) {
         <span className={'text-[10px] px-2 py-0.5 rounded-full shrink-0 ' + (STATO[s.stato] || '')}>{STATO_LABEL[s.stato] || s.stato}</span>
       </div>
       <div className="text-[11px] text-gray-400">{fmtData(s.creato_il)}</div>
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-gray-500">
+        {isAdmin && s.persona && <span>👤 {nomePersona(s.persona)}</span>}
+        {s.condominio && <span>🏢 {s.condominio}</span>}
+        {s.cod_unita != null && <span>Unità {s.cod_unita}</span>}
+      </div>
       <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{s.testo}</p>
 
       {(s.segnalazioni_allegati_v2 || []).length > 0 && (

@@ -170,8 +170,20 @@ export async function eliminaAvviso(avviso) {
 
 // --- Segnalazioni -----------------------------------------------------------
 export async function fetchSegnalazioni() {
-  return must(await supabase.from('segnalazioni_v2')
+  const segs = must(await supabase.from('segnalazioni_v2')
     .select('*, segnalazioni_allegati_v2(*)').order('creato_il', { ascending: false }))
+  const acs = [...new Set(segs.map(s => s.ac_cod).filter(x => x != null))]
+  const stas = [...new Set(segs.map(s => s.cod_sta).filter(x => x != null))]
+  const [persone, condMap] = await Promise.all([
+    acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : [],
+    mappaCondominii(stas),
+  ])
+  const pMap = new Map(persone.map(p => [p.ac_cod, p]))
+  return segs.map(s => ({
+    ...s,
+    persona: s.ac_cod != null ? (pMap.get(s.ac_cod) || null) : null,
+    condominio: s.cod_sta != null ? (condMap.get(String(s.cod_sta)) || `Stabile ${s.cod_sta}`) : null,
+  }))
 }
 
 export async function creaSegnalazione({ cod_sta, cod_unita, ac_cod, oggetto, testo, files }) {
