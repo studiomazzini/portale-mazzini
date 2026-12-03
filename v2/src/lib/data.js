@@ -322,6 +322,36 @@ export async function fetchUtentiAccessi() {
     String(a.nome || '').localeCompare(String(b.nome || ''), 'it'))
 }
 
+// Utenti (accessi) di un singolo stabile, con n° unità YStabili e stato accesso.
+export async function fetchUtentiStabile(codSta) {
+  const S = Number(codSta)
+  const occ = must(await supabase.from('occupazioni').select('ac_cod, cod_unita').eq('cod_sta', S).eq('attivo', true))
+  const unitaPerAc = new Map(); const acs = []
+  for (const o of occ) {
+    if (o.ac_cod == null) continue
+    if (!unitaPerAc.has(o.ac_cod)) { unitaPerAc.set(o.ac_cod, new Set()); acs.push(o.ac_cod) }
+    if (o.cod_unita != null) unitaPerAc.get(o.ac_cod).add(o.cod_unita)
+  }
+  if (!acs.length) return []
+  const persone = must(await supabase.from('persone').select('ac_cod, cognome, nome, email, login_id').in('ac_cod', acs))
+  const loginIds = [...new Set(persone.map(p => p.login_id).filter(Boolean))]
+  const logins = loginIds.length ? must(await supabase.from('login').select('id, email, attivo').in('id', loginIds)) : []
+  const lMap = new Map(logins.map(l => [l.id, l]))
+  return persone.map(p => {
+    const l = p.login_id ? lMap.get(p.login_id) : null
+    return {
+      ac_cod: p.ac_cod, cognome: p.cognome, nome: p.nome,
+      email: p.email || (l && l.email) || '',
+      login_id: p.login_id || null,
+      ha_accesso: !!p.login_id,
+      attivo: l ? l.attivo !== false : false,
+      unita: [...(unitaPerAc.get(p.ac_cod) || [])].sort((a, b) => a - b),
+    }
+  }).sort((a, b) =>
+    String(a.cognome || '').localeCompare(String(b.cognome || ''), 'it') ||
+    String(a.nome || '').localeCompare(String(b.nome || ''), 'it'))
+}
+
 export async function cambiaStatoAccesso(login_id, azione) {
   const { data: { session } } = await supabase.auth.getSession()
   const res = await fetch('/.netlify/functions/gestione-accesso', {

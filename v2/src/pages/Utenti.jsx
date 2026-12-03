@@ -1,13 +1,35 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchUtentiAccessi, inviaAccesso, cambiaStatoAccesso } from '../lib/data.js'
+import { fetchCondominii, fetchUtentiStabile, inviaAccesso, cambiaStatoAccesso } from '../lib/data.js'
 import { useAsync, nomePersona } from '../lib/util.js'
 
 export default function Utenti() {
-  const { data, loading, error } = useAsync(fetchUtentiAccessi, [])
+  const { data: condominii, loading } = useAsync(fetchCondominii, [])
+  const [codSta, setCodSta] = useState('')
+  const nomeStabile = (condominii || []).find(c => String(c.codice) === String(codSta))?.nome || ''
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h2 className="text-lg font-bold">Gestione accessi</h2>
+        <p className="text-xs text-gray-400">Utenti suddivisi per condominio, con invito singolo o massivo</p>
+      </div>
+      <select value={codSta} onChange={e => setCodSta(e.target.value)}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white">
+        <option value="">{loading ? 'Carico i condomìni…' : 'Scegli un condominio…'}</option>
+        {(condominii || []).map(c => <option key={c.codice} value={c.codice}>{c.nome} ({c.codice})</option>)}
+      </select>
+      {codSta && <GestioneStabile key={codSta} codSta={codSta} nomeStabile={nomeStabile} />}
+    </div>
+  )
+}
+
+function GestioneStabile({ codSta, nomeStabile }) {
+  const { data, loading, error } = useAsync(() => fetchUtentiStabile(codSta), [codSta])
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
   const [filtro, setFiltro] = useState('tutti')   // tutti | con | senza
   const [busy, setBusy] = useState({})
+  const [mass, setMass] = useState(null)          // null | {fatti, tot}
   useEffect(() => { if (data) setRows(data) }, [data])
 
   const vis = useMemo(() => {
@@ -20,18 +42,40 @@ export default function Utenti() {
     })
   }, [rows, q, filtro])
 
-  if (loading) return <p className="text-sm text-gray-400">Carico…</p>
+  if (loading) return <p className="text-sm text-gray-400">Carico gli utenti…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
 
   const setB = (k, v) => setBusy(p => ({ ...p, [k]: v }))
+  const conAccesso = rows.filter(r => r.ha_accesso).length
+  const senzaAccessoConEmail = rows.filter(r => !r.ha_accesso && r.email)
+  const senzaEmail = rows.filter(r => !r.ha_accesso && !r.email).length
 
   async function invia(r) {
     const email = window.prompt(`Invia l'accesso a ${nomePersona(r)}.\nEmail a cui inviarlo:`, r.email || '')
     if (email == null) return
+    if (!email.trim()) { alert('Email mancante.'); return }
     setB(r.ac_cod, true)
-    try { const d = await inviaAccesso(r.ac_cod, email.trim()); alert('Accesso inviato a ' + d.email) }
+    try { const d = await inviaAccesso(r.ac_cod, email.trim()); setRows(rs => rs.map(x => x.ac_cod === r.ac_cod ? { ...x, ha_accesso: true, attivo: true } : x)); alert('Accesso inviato a ' + d.email) }
     catch (e) { alert('Errore: ' + e.message) }
     setB(r.ac_cod, false)
+  }
+
+  async function invitaTutti() {
+    const cand = senzaAccessoConEmail
+    if (!cand.length) { alert('Nessun utente da invitare' + (senzaEmail ? ` (${senzaEmail} senza email)` : '') + '.'); return }
+    if (!window.confirm(`Inviare l'accesso a ${cand.length} utenti senza accesso di «${nomeStabile}»?` +
+      (senzaEmail ? `\n(${senzaEmail} senza email verranno saltati)` : '') +
+      `\nVerrà inviata un'email a ciascuno.`)) return
+    let ok = 0, ko = 0
+    setMass({ fatti: 0, tot: cand.length })
+    for (let i = 0; i < cand.length; i++) {
+      const r = cand[i]
+      try { await inviaAccesso(r.ac_cod, r.email); ok++; setRows(rs => rs.map(x => x.ac_cod === r.ac_cod ? { ...x, ha_accesso: true, attivo: true } : x)) }
+      catch { ko++ }
+      setMass({ fatti: i + 1, tot: cand.length })
+    }
+    setMass(null)
+    alert(`Inviti inviati: ${ok}` + (ko ? ` · errori: ${ko}` : '') + (senzaEmail ? ` · saltati senza email: ${senzaEmail}` : ''))
   }
 
   async function toggle(r) {
@@ -46,16 +90,17 @@ export default function Utenti() {
     setB(r.ac_cod, false)
   }
 
-  const conAccesso = rows.filter(r => r.ha_accesso).length
-
   return (
     <div className="space-y-3">
-      <div>
-        <h2 className="text-lg font-bold">Gestione accessi</h2>
-        <p className="text-xs text-gray-400">{conAccesso} con accesso · {rows.length} persone</p>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <p className="text-xs text-gray-500">{conAccesso} con accesso · {rows.length} utenti</p>
+        <button onClick={invitaTutti} disabled={!!mass || senzaAccessoConEmail.length === 0}
+          className="text-xs px-3 py-1.5 rounded-lg bg-studio text-white font-medium disabled:opacity-50">
+          {mass ? `Invio… ${mass.fatti}/${mass.tot}` : `📧 Invita tutti i senza accesso (${senzaAccessoConEmail.length})`}
+        </button>
       </div>
       <div className="flex gap-2">
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca nome o email…"
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca nome o email in questo stabile…"
           className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm" />
         <select value={filtro} onChange={e => setFiltro(e.target.value)}
           className="border border-gray-200 rounded-xl px-2 py-2 text-sm bg-white">
@@ -65,16 +110,18 @@ export default function Utenti() {
         </select>
       </div>
       <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
-        {vis.slice(0, 300).map(r => (
+        {vis.map(r => (
           <div key={r.ac_cod} className="flex items-center justify-between px-4 py-2.5 gap-3">
             <div className="min-w-0">
-              <div className="text-sm font-medium truncate">{nomePersona(r)}</div>
+              <div className="text-sm font-medium truncate">
+                {nomePersona(r)}{r.unita.length > 0 && <span className="text-xs text-gray-400 font-normal"> · Unità {r.unita.join(', ')}</span>}
+              </div>
               <div className="text-xs text-gray-400 truncate">{r.email || '— nessuna email —'}</div>
               <div className="flex gap-3 mt-0.5">
-                <button onClick={() => invia(r)} disabled={busy[r.ac_cod]}
-                  className="text-[11px] text-sky-700 hover:underline disabled:opacity-50">Invia accesso</button>
+                <button onClick={() => invia(r)} disabled={busy[r.ac_cod] || !!mass}
+                  className="text-[11px] text-sky-700 hover:underline disabled:opacity-50">{r.ha_accesso ? 'Reinvia accesso' : 'Invia accesso'}</button>
                 {r.ha_accesso && (
-                  <button onClick={() => toggle(r)} disabled={busy[r.ac_cod]}
+                  <button onClick={() => toggle(r)} disabled={busy[r.ac_cod] || !!mass}
                     className={'text-[11px] hover:underline disabled:opacity-50 ' + (r.attivo ? 'text-rose-600' : 'text-emerald-600')}>
                     {r.attivo ? 'Disattiva' : 'Riattiva'}
                   </button>
@@ -90,9 +137,8 @@ export default function Utenti() {
             </div>
           </div>
         ))}
-        {vis.length === 0 && <div className="px-4 py-6 text-sm text-gray-400 text-center">Nessun risultato.</div>}
+        {vis.length === 0 && <div className="px-4 py-6 text-sm text-gray-400 text-center">Nessun utente in questo stabile.</div>}
       </div>
-      {vis.length > 300 && <p className="text-[11px] text-gray-400 text-center">Mostro i primi 300 — affina la ricerca.</p>}
     </div>
   )
 }
