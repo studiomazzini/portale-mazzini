@@ -366,7 +366,7 @@ export async function fetchUtentiAccessi() {
 // Utenti (accessi) di un singolo stabile, con n° unità YStabili e stato accesso.
 export async function fetchUtentiStabile(codSta) {
   const S = Number(codSta)
-  const occ = must(await supabase.from('occupazioni').select('ac_cod, cod_unita').eq('cod_sta', S).eq('attivo', true))
+  const occ = must(await supabase.from('v_occupazione_saldo').select('ac_cod, cod_unita').eq('cod_sta', S))
   const unitaPerAc = new Map(); const acs = []
   for (const o of occ) {
     if (o.ac_cod == null) continue
