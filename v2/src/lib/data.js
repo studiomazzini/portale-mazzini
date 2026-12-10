@@ -1,3 +1,4 @@
+// test flusso deploy — 2026-12-10 (commento innocuo, rimovibile)
 import { supabase } from './supabase.js'
 import { keyOcc } from './util.js'
 
