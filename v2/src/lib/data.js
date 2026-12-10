@@ -302,6 +302,105 @@ export async function caricaDocumento({ tabella, bucket, condId, nome, cat, anno
   if (ins.error) throw new Error(ins.error.message)
 }
 
+// --- Documenti riservati a gruppi di condòmini (admin) ---------------------
+const nomePers = p => [p?.cognome, p?.nome].filter(Boolean).join(' ').trim() || '—'
+
+// Utenti dello stabile tra cui scegliere i membri di un gruppo.
+export async function fetchPersoneStabile(codSta) {
+  const S = Number(codSta)
+  const occ = must(await supabase.from('v_occupazione_saldo').select('ac_cod, cod_unita').eq('cod_sta', S))
+  const unitaPerAc = new Map(); const acs = []
+  for (const o of occ) {
+    if (o.ac_cod == null) continue
+    if (!unitaPerAc.has(o.ac_cod)) { unitaPerAc.set(o.ac_cod, new Set()); acs.push(o.ac_cod) }
+    if (o.cod_unita != null) unitaPerAc.get(o.ac_cod).add(o.cod_unita)
+  }
+  if (!acs.length) return []
+  const persone = must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs))
+  const pMap = new Map(persone.map(p => [p.ac_cod, p]))
+  return acs.map(ac => ({ ac_cod: ac, nome: nomePers(pMap.get(ac)), unita: [...unitaPerAc.get(ac)].sort((a, b) => a - b) }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+}
+
+// Gruppi di uno stabile, con i membri (ac_cod) e il numero di documenti.
+export async function fetchGruppiStabile(codSta) {
+  const S = Number(codSta)
+  const gruppi = must(await supabase.from('documenti_gruppi').select('*').eq('cod_sta', S).order('nome'))
+  if (!gruppi.length) return []
+  const ids = gruppi.map(g => g.id)
+  const [membri, docs] = await Promise.all([
+    must(await supabase.from('documenti_gruppi_membri').select('gruppo_id, ac_cod').in('gruppo_id', ids)),
+    must(await supabase.from('documenti_riservati').select('gruppo_id').in('gruppo_id', ids)),
+  ])
+  const mMap = new Map(); for (const m of membri) { const a = mMap.get(m.gruppo_id) || []; a.push(m.ac_cod); mMap.set(m.gruppo_id, a) }
+  const dCount = new Map(); for (const d of docs) dCount.set(d.gruppo_id, (dCount.get(d.gruppo_id) || 0) + 1)
+  return gruppi.map(g => ({ ...g, membri: mMap.get(g.id) || [], n_doc: dCount.get(g.id) || 0 }))
+}
+
+export async function creaGruppo(codSta, nome, acCods) {
+  const ins = must(await supabase.from('documenti_gruppi').insert({ cod_sta: Number(codSta), nome }).select('id'))
+  const id = ins[0].id
+  const membri = [...new Set(acCods)].map(ac => ({ gruppo_id: id, ac_cod: ac }))
+  if (membri.length) { const e = await supabase.from('documenti_gruppi_membri').insert(membri); if (e.error) throw new Error(e.error.message) }
+  return id
+}
+
+export async function aggiornaGruppo(gruppoId, nome, acCods) {
+  const up = await supabase.from('documenti_gruppi').update({ nome }).eq('id', gruppoId)
+  if (up.error) throw new Error(up.error.message)
+  const del = await supabase.from('documenti_gruppi_membri').delete().eq('gruppo_id', gruppoId)
+  if (del.error) throw new Error(del.error.message)
+  const membri = [...new Set(acCods)].map(ac => ({ gruppo_id: gruppoId, ac_cod: ac }))
+  if (membri.length) { const e = await supabase.from('documenti_gruppi_membri').insert(membri); if (e.error) throw new Error(e.error.message) }
+}
+
+export async function eliminaGruppo(gruppoId) {
+  const e = await supabase.from('documenti_gruppi').delete().eq('id', gruppoId)
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function fetchDocumentiRiservatiGruppo(gruppoId) {
+  const rows = must(await supabase.from('documenti_riservati').select('*').eq('gruppo_id', gruppoId).order('uploaded_at', { ascending: false }))
+  return rows.map(d => ({ ...d, bucket: 'docs-riservati' }))
+}
+
+export async function caricaDocumentoRiservato({ gruppoId, codSta, nome, cat, anno, file }) {
+  const path = `${gruppoId}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, '_')}`
+  const up = await supabase.storage.from('docs-riservati').upload(path, file)
+  if (up.error) throw new Error('Upload: ' + up.error.message)
+  const row = { gruppo_id: gruppoId, cod_sta: Number(codSta), name: nome || file.name, cat, year: anno, size: `${(file.size / 1024).toFixed(0)} KB`, storage_path: path, uploaded_at: new Date().toISOString() }
+  const ins = await supabase.from('documenti_riservati').insert(row)
+  if (ins.error) throw new Error(ins.error.message)
+}
+
+export async function eliminaDocumentoRiservato(id, storagePath) {
+  if (storagePath) await supabase.storage.from('docs-riservati').remove([storagePath])
+  const e = await supabase.from('documenti_riservati').delete().eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+// Notifica email ai membri di un gruppo (via Netlify function, service key).
+export async function notificaGruppo({ gruppoId, oggetto, messaggio }) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/notifica-gruppo', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ gruppo_id: gruppoId, oggetto, messaggio }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
+
+// Condòmino: i documenti riservati che può vedere (la RLS filtra per appartenenza al gruppo).
+export async function fetchMieiDocumentiRiservati() {
+  const rows = must(await supabase.from('documenti_riservati').select('*').order('uploaded_at', { ascending: false }))
+  if (!rows.length) return []
+  const stas = [...new Set(rows.map(r => r.cod_sta))]
+  const condMap = await mappaCondominii(stas)
+  return rows.map(d => ({ ...d, bucket: 'docs-riservati', tipo: 'Riservato', riservato: true, condominio: condMap.get(String(d.cod_sta)) || `Stabile ${d.cod_sta}` }))
+}
+
 // --- Rate in scadenza (admin) ----------------------------------------------
 export async function fetchRateInScadenza(giorni = 15) {
   const oggi = new Date().toISOString().slice(0, 10)
