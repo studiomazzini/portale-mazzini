@@ -302,6 +302,17 @@ export async function caricaDocumento({ tabella, bucket, condId, nome, cat, anno
   if (ins.error) throw new Error(ins.error.message)
 }
 
+// Elimina un documento (admin): rimuove il file dallo storage e la riga dalla tabella.
+export async function eliminaDocumento({ tabella, bucket, storage_path }) {
+  if (bucket && storage_path) {
+    const rm = await supabase.storage.from(bucket).remove([storage_path])
+    if (rm.error) throw new Error('Storage: ' + rm.error.message)
+  }
+  const del = await supabase.from(tabella).delete().eq('storage_path', storage_path).select('storage_path')
+  if (del.error) throw new Error(del.error.message)
+  if (!del.data || del.data.length === 0) throw new Error('Nessuna riga eliminata (permessi mancanti).')
+}
+
 // --- Documenti riservati a gruppi di condòmini (admin) ---------------------
 const nomePers = p => [p?.cognome, p?.nome].filter(Boolean).join(' ').trim() || '—'
 
