@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchCondominii, fetchUtentiStabile, inviaAccesso, cambiaStatoAccesso } from '../lib/data.js'
+import { fetchCondominii, fetchUtentiStabile, inviaAccesso, cambiaStatoAccesso, collegaAccessoEsistente } from '../lib/data.js'
 import { useAsync, nomePersona } from '../lib/util.js'
 
 export default function Utenti() {
@@ -24,7 +24,8 @@ export default function Utenti() {
 }
 
 function GestioneStabile({ codSta, nomeStabile }) {
-  const { data, loading, error } = useAsync(() => fetchUtentiStabile(codSta), [codSta])
+  const [reload, setReload] = useState(0)
+  const { data, loading, error } = useAsync(() => fetchUtentiStabile(codSta), [codSta, reload])
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
   const [filtro, setFiltro] = useState('tutti')   // tutti | con | senza
@@ -79,6 +80,20 @@ function GestioneStabile({ codSta, nomeStabile }) {
     alert(`Inviti inviati: ${ok}` + (ko ? ` · errori: ${ko}` : '') + (senzaEmail ? ` · saltati senza email: ${senzaEmail}` : ''))
   }
 
+  async function collega(r) {
+    const email = window.prompt(`Collega «${nomePersona(r)}» a un accesso GIÀ esistente.\nScrivi l'email dell'accesso con cui la persona entra già nel portale:`, '')
+    if (email == null) return
+    if (!email.trim()) { alert('Email mancante.'); return }
+    if (!window.confirm(`Collegare ${nomePersona(r)} all'account che usa «${email.trim()}»?\n\nLa persona vedrà anche questa posizione entrando con quell'email, senza bisogno di un nuovo invito.\n\nFallo SOLO se è la stessa persona reale.`)) return
+    setB(r.ac_cod, true)
+    try {
+      await collegaAccessoEsistente(r.ac_cod, email.trim())
+      alert(`Collegato. ${nomePersona(r)} ora rientra sotto l'accesso «${email.trim()}»: entrando con quell'email vedrà anche questa posizione. Nessun nuovo invito necessario.`)
+      setReload(x => x + 1)
+    } catch (e) { alert('Errore: ' + e.message) }
+    setB(r.ac_cod, false)
+  }
+
   async function toggle(r) {
     if (!r.login_id) { alert('Questa persona non ha ancora un login.'); return }
     const azione = r.bannato ? 'attiva' : 'disattiva'
@@ -128,6 +143,8 @@ function GestioneStabile({ codSta, nomeStabile }) {
                     {r.bannato ? 'Riattiva' : 'Disattiva'}
                   </button>
                 )}
+                <button onClick={() => collega(r)} disabled={busy[r.ac_cod] || !!mass}
+                  className="text-[11px] text-indigo-700 hover:underline disabled:opacity-50">Collega accesso</button>
               </div>
             </div>
             <div className="text-right shrink-0">

@@ -541,6 +541,22 @@ export async function cambiaStatoAccesso(login_id, azione) {
   return d
 }
 
+// Collega la posizione di una persona (ac_cod) all'account che possiede già
+// questa email: imposta persone.login_id = login_id di quell'account. Così la
+// persona, entrando con quell'email, vede anche questa posizione (senza nuovo
+// invito). Il login_id è preservato dal sync, quindi il collegamento resta.
+export async function collegaAccessoEsistente(acCod, email) {
+  const E = String(email || '').trim()
+  if (!E) throw new Error('Email mancante.')
+  // login_id dell'account auth che usa davvero questa email (RPC solo-admin)
+  const { data: loginId, error } = await supabase.rpc('login_id_by_email', { p_email: E })
+  if (error) throw new Error(error.message)
+  if (!loginId) throw new Error('Nessun accesso esistente con questa email. Se la persona non ha ancora un accesso, usa "Invia accesso".')
+  const up = await supabase.from('persone').update({ login_id: loginId, email: E }).eq('ac_cod', acCod)
+  if (up.error) throw new Error(up.error.message)
+  return { loginId }
+}
+
 // Invio promemoria email per una rata in scadenza (via Netlify function).
 export async function inviaPromemoriaRata({ cod_sta, cod_gestione, num_rata, reinvia = false }) {
   const { data: { session } } = await supabase.auth.getSession()
