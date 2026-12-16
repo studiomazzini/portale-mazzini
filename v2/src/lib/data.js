@@ -568,6 +568,69 @@ export async function collegaAccessoEsistente(acCod, email) {
   return { loginId }
 }
 
+// --- Deleghe di visibilità (un accesso vede anche le posizioni di un altro) --
+const nomePersDL = p => [p?.cognome, p?.nome].filter(Boolean).join(' ').trim() || '—'
+
+// Admin: cerca persone per cognome/nome, dedup per account (login_id).
+export async function cercaPersoneConLogin(q) {
+  const term = (q || '').trim()
+  if (term.length < 2) return []
+  const persone = must(await supabase.from('persone')
+    .select('ac_cod, cognome, nome, login_id')
+    .or(`cognome.ilike.*${term}*,nome.ilike.*${term}*`).limit(40))
+  const seen = new Set(); const out = []
+  for (const p of persone) {
+    if (!p.login_id || seen.has(p.login_id)) continue
+    seen.add(p.login_id); out.push({ login_id: p.login_id, nome: nomePersDL(p), ac_cod: p.ac_cod })
+  }
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, 'it'))
+}
+
+// Admin: deleghe di cui un account è DELEGATO (chi può vedere in più).
+export async function fetchDeleghe(delegatoLoginId) {
+  const del = must(await supabase.from('deleghe_visibilita')
+    .select('id, delegante_login_id, cod_sta').eq('delegato_login_id', delegatoLoginId))
+  if (!del.length) return []
+  const logins = [...new Set(del.map(d => d.delegante_login_id))]
+  const persone = must(await supabase.from('persone').select('cognome, nome, login_id').in('login_id', logins))
+  const nameByLogin = new Map()
+  for (const p of persone) if (!nameByLogin.has(p.login_id)) nameByLogin.set(p.login_id, nomePersDL(p))
+  return del.map(d => ({ id: d.id, delegante_login_id: d.delegante_login_id, nome: nameByLogin.get(d.delegante_login_id) || '—', cod_sta: d.cod_sta }))
+}
+
+export async function aggiungiDelega(delegatoLoginId, deleganteLoginId) {
+  if (!delegatoLoginId || !deleganteLoginId) throw new Error('Dati mancanti.')
+  if (delegatoLoginId === deleganteLoginId) throw new Error('Non puoi delegare un utente a se stesso.')
+  const ins = await supabase.from('deleghe_visibilita')
+    .insert({ delegato_login_id: delegatoLoginId, delegante_login_id: deleganteLoginId, cod_sta: null })
+  if (ins.error) {
+    if (/duplicate|unique/i.test(ins.error.message)) throw new Error('Delega già presente.')
+    throw new Error(ins.error.message)
+  }
+}
+
+export async function rimuoviDelega(id) {
+  const e = await supabase.from('deleghe_visibilita').delete().eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+// Condòmino: le persone che posso consultare per delega (per etichettare le posizioni).
+export async function fetchMieiDeleganti() {
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+  const del = must(await supabase.from('deleghe_visibilita').select('delegante_login_id, cod_sta').eq('delegato_login_id', user.id))
+  if (!del.length) return []
+  const logins = [...new Set(del.map(d => d.delegante_login_id))]
+  const persone = must(await supabase.from('persone').select('ac_cod, cognome, nome, login_id').in('login_id', logins))
+  const perLogin = new Map()
+  for (const p of persone) {
+    const g = perLogin.get(p.login_id) || { login_id: p.login_id, nome: nomePersDL(p), acCods: [] }
+    g.acCods.push(p.ac_cod); if (g.nome === '—') g.nome = nomePersDL(p)
+    perLogin.set(p.login_id, g)
+  }
+  return [...perLogin.values()]
+}
+
 // Invio promemoria email per una rata in scadenza (via Netlify function).
 export async function inviaPromemoriaRata({ cod_sta, cod_gestione, num_rata, reinvia = false }) {
   const { data: { session } } = await supabase.auth.getSession()

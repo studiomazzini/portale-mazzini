@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fetchMiePosizioni, fetchVersamentiAggiornatiStabili } from '../lib/data.js'
+import { fetchMiePosizioni, fetchVersamentiAggiornatiStabili, fetchMieiDeleganti } from '../lib/data.js'
 import { supabase } from '../lib/supabase.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { useAsync, fmtEur, fmtData } from '../lib/util.js'
@@ -10,44 +10,66 @@ import StraordinarieCondomino from './Straordinaria.jsx'
 export default function MiePosizioni() {
   const { session } = useAuth()
   const { data, loading, error } = useAsync(async () => {
-    const [righe, mie] = await Promise.all([
+    const [righe, pers, deleganti] = await Promise.all([
       fetchMiePosizioni(),
-      supabase.from('persone').select('ac_cod'),
+      supabase.from('persone').select('ac_cod, login_id'),
+      fetchMieiDeleganti().catch(() => []),
     ])
-    const miei = new Set((mie.data || []).map(p => p.ac_cod))
+    const uid = session?.user?.id
+    const own = new Set((pers.data || []).filter(p => p.login_id === uid).map(p => p.ac_cod))
+    const delAc = new Set(deleganti.flatMap(d => d.acCods))
     const stas = [...new Set(righe.map(r => r.cod_sta))]
     const dateVers = await fetchVersamentiAggiornatiStabili(stas).catch(() => ({}))
-    return { righe, miei, dateVers }
+    return { righe, own, delAc, deleganti, dateVers }
   }, [session?.access_token])   // rilegge quando il token diventa valido (primo accesso / refresh)
 
   if (loading) return <Skeleton />
   if (error) return <Errore testo={error} />
-  const { righe, miei, dateVers } = data
+  const { righe, own, delAc, deleganti, dateVers } = data
   if (!righe.length) return <Vuoto />
 
-  const mie = righe.filter(r => miei.has(r.ac_cod))
-  const inquilini = righe.filter(r => !miei.has(r.ac_cod)) // opzione B: inquilini delle mie unità
+  const mie = righe.filter(r => own.has(r.ac_cod))
+  const inquilini = righe.filter(r => !own.has(r.ac_cod) && !delAc.has(r.ac_cod)) // opzione B: inquilini delle mie unità
   const totSaldo = mie.reduce((s, r) => s + (Number(r.saldo) || 0), 0)
+  const delegati = deleganti
+    .map(d => { const rr = righe.filter(r => d.acCods.includes(r.ac_cod)); return { ...d, righe: rr, saldo: rr.reduce((s, r) => s + (Number(r.saldo) || 0), 0) } })
+    .filter(d => d.righe.length)
 
   return (
     <div className="space-y-4">
-      <div className="bg-studio text-white rounded-2xl p-4 flex items-center justify-between">
-        <div>
-          <div className="text-xs opacity-70">Saldo complessivo</div>
-          <div className="text-2xl font-bold">{fmtEur(totSaldo)}</div>
+      {mie.length > 0 && (
+        <div className="bg-studio text-white rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs opacity-70">Saldo complessivo</div>
+            <div className="text-2xl font-bold">{fmtEur(totSaldo)}</div>
+          </div>
+          <div className="text-xs opacity-70">{mie.length} posizion{mie.length === 1 ? 'e' : 'i'}</div>
         </div>
-        <div className="text-xs opacity-70">{mie.length} posizion{mie.length === 1 ? 'e' : 'i'}</div>
-      </div>
+      )}
 
       <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-2.5 -mt-2">
         <p className="text-[11px] text-amber-800">ℹ️ Per ragioni tecniche e logistiche, i versamenti vengono aggiornati circa ogni 2 settimane: la data indicata su ogni condominio è quella dell'ultima variazione registrata.</p>
       </div>
 
-      <DatiMiei acCods={[...miei]} />
+      <DatiMiei acCods={[...own]} />
 
-      <div className="space-y-2">
-        {mie.map(s => <SchedaCard key={s.key} scheda={s} mostraNominativo={mie.length > 1} dataVersamenti={dateVers?.[s.cod_sta]} />)}
-      </div>
+      {mie.length > 0 && (
+        <div className="space-y-2">
+          {mie.map(s => <SchedaCard key={s.key} scheda={s} mostraNominativo={mie.length > 1} dataVersamenti={dateVers?.[s.cod_sta]} />)}
+        </div>
+      )}
+
+      {delegati.map(d => (
+        <div key={d.login_id}>
+          <div className="flex items-baseline justify-between mt-4 mb-2">
+            <div className="text-xs uppercase tracking-wide text-violet-500">Consulti per conto di: {d.nome}</div>
+            <div className="text-[11px] text-gray-400">saldo {fmtEur(d.saldo)}</div>
+          </div>
+          <div className="space-y-2">
+            {d.righe.map(s => <SchedaCard key={s.key} scheda={s} mostraNominativo={d.righe.length > 1} dataVersamenti={dateVers?.[s.cod_sta]} />)}
+          </div>
+        </div>
+      ))}
 
       {inquilini.length > 0 && (
         <div>

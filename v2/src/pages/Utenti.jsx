@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { fetchCondominii, fetchUtentiStabile, inviaAccesso, cambiaStatoAccesso, collegaAccessoEsistente } from '../lib/data.js'
+import { fetchCondominii, fetchUtentiStabile, inviaAccesso, cambiaStatoAccesso, collegaAccessoEsistente, fetchDeleghe, aggiungiDelega, rimuoviDelega, cercaPersoneConLogin } from '../lib/data.js'
 import { useAsync, nomePersona } from '../lib/util.js'
 
 export default function Utenti() {
@@ -31,6 +31,7 @@ function GestioneStabile({ codSta, nomeStabile }) {
   const [filtro, setFiltro] = useState('tutti')   // tutti | con | senza
   const [busy, setBusy] = useState({})
   const [mass, setMass] = useState(null)          // null | {fatti, tot}
+  const [deleghePer, setDeleghePer] = useState(null)   // riga di cui gestire le deleghe
   useEffect(() => { if (data) setRows(data) }, [data])
 
   const vis = useMemo(() => {
@@ -145,6 +146,10 @@ function GestioneStabile({ codSta, nomeStabile }) {
                 )}
                 <button onClick={() => collega(r)} disabled={busy[r.ac_cod] || !!mass}
                   className="text-[11px] text-indigo-700 hover:underline disabled:opacity-50">Collega accesso</button>
+                {r.login_id && (
+                  <button onClick={() => setDeleghePer(r)} disabled={!!mass}
+                    className="text-[11px] text-violet-700 hover:underline disabled:opacity-50">Deleghe</button>
+                )}
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -157,6 +162,73 @@ function GestioneStabile({ codSta, nomeStabile }) {
           </div>
         ))}
         {vis.length === 0 && <div className="px-4 py-6 text-sm text-gray-400 text-center">Nessun utente in questo stabile.</div>}
+      </div>
+      {deleghePer && <DelegheModal row={deleghePer} onClose={() => setDeleghePer(null)} />}
+    </div>
+  )
+}
+
+function DelegheModal({ row, onClose }) {
+  const [list, setList] = useState(null)
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState([])
+  const [busy, setBusy] = useState(false)
+  const carica = async () => { try { setList(await fetchDeleghe(row.login_id)) } catch { setList([]) } }
+  useEffect(() => { carica() }, [])
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      try { setRes(q.trim().length >= 2 ? await cercaPersoneConLogin(q) : []) } catch { setRes([]) }
+    }, 300)
+    return () => clearTimeout(t)
+  }, [q])
+
+  async function aggiungi(p) {
+    setBusy(true)
+    try { await aggiungiDelega(row.login_id, p.login_id); setQ(''); setRes([]); await carica() }
+    catch (e) { alert('Errore: ' + e.message) }
+    setBusy(false)
+  }
+  async function rimuovi(d) {
+    if (!window.confirm(`Togliere a ${nomePersona(row)} la possibilità di consultare ${d.nome}?`)) return
+    setBusy(true)
+    try { await rimuoviDelega(d.id); await carica() } catch (e) { alert('Errore: ' + e.message) }
+    setBusy(false)
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+      <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl p-4 space-y-3 max-h-[85vh] overflow-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-bold truncate">Deleghe di {nomePersona(row)}</h3>
+          <button onClick={onClose} className="text-gray-400 text-2xl leading-none px-1">×</button>
+        </div>
+        <p className="text-xs text-gray-500">Persone che <b>{nomePersona(row)}</b> potrà consultare entrando con il proprio accesso (rate, versamenti e documenti). In sola lettura, revocabile.</p>
+        {list === null ? <p className="text-sm text-gray-400">Carico…</p> : list.length === 0
+          ? <p className="text-xs text-gray-400">Nessuna delega attiva.</p>
+          : <ul className="divide-y divide-gray-50 border border-gray-100 rounded-xl">
+              {list.map(d => (
+                <li key={d.id} className="flex items-center justify-between px-3 py-2 text-sm gap-2">
+                  <span className="truncate">{d.nome}</span>
+                  <button onClick={() => rimuovi(d)} disabled={busy} className="text-[11px] text-rose-600 hover:underline disabled:opacity-50 shrink-0">Rimuovi</button>
+                </li>
+              ))}
+            </ul>}
+        <div className="pt-2 border-t border-gray-100">
+          <label className="text-xs text-gray-500">Aggiungi una persona da far consultare a {nomePersona(row)}:</label>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca per cognome o nome…"
+            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm mt-1" />
+          {res.length > 0 && (
+            <ul className="mt-1 border border-gray-100 rounded-xl divide-y divide-gray-50 max-h-48 overflow-auto">
+              {res.map(p => (
+                <li key={p.login_id}>
+                  <button onClick={() => aggiungi(p)} disabled={busy}
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50">{p.nome}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {q.trim().length >= 2 && res.length === 0 && <p className="text-[11px] text-gray-400 mt-1">Nessun risultato (solo persone che hanno già un accesso).</p>}
+        </div>
       </div>
     </div>
   )
