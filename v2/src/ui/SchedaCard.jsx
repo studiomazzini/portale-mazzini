@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { fetchDettaglioScheda } from '../lib/data.js'
 import { fmtEur, fmtData, nomePersona, ruoloLabel, statoSaldo, unitaLabel } from '../lib/util.js'
 
-export default function SchedaCard({ scheda, mostraNominativo, badgeInquilino }) {
+export default function SchedaCard({ scheda, mostraNominativo, badgeInquilino, dataVersamenti }) {
   const [open, setOpen] = useState(false)
   const [dett, setDett] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -29,6 +29,7 @@ export default function SchedaCard({ scheda, mostraNominativo, badgeInquilino })
             {mostraNominativo && scheda.persona ? ` · ${nomePersona(scheda.persona)}` : ''}
           </div>
           {badgeInquilino && <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700">inquilino della tua unità</span>}
+          {dataVersamenti && <div className="text-[11px] text-gray-400 mt-1">Versamenti aggiornati al {fmtData(dataVersamenti)}</div>}
         </div>
         <div className="text-right shrink-0">
           <span className={'text-[11px] px-2 py-0.5 rounded-full font-medium ' + st.c}>{st.t}</span>

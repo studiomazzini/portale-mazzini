@@ -114,6 +114,17 @@ export async function fetchVersamentiAggiornati() {
   return rows[0]?.versamenti_aggiornati_il || null
 }
 
+// Data di aggiornamento dei versamenti PER STABILE (una per cod_sta). Restituisce
+// un oggetto { [cod_sta]: data }. Aggiornata dal sync solo su variazioni reali.
+export async function fetchVersamentiAggiornatiStabili(stas) {
+  const lista = [...new Set((stas || []).map(Number).filter(x => !Number.isNaN(x)))]
+  if (!lista.length) return {}
+  const rows = must(await supabase.from('sync_meta_stabile').select('cod_sta, versamenti_aggiornati_il').in('cod_sta', lista))
+  const out = {}
+  for (const r of rows) out[r.cod_sta] = r.versamenti_aggiornati_il || null
+  return out
+}
+
 // --- Admin -----------------------------------------------------------------
 export async function fetchCondominii() {
   return must(await supabase.from('condominii').select('codice, nome').order('nome'))
