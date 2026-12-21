@@ -483,6 +483,63 @@ export async function fetchMieiDocumentiRiservati() {
   return rows.map(d => ({ ...d, bucket: 'docs-riservati', tipo: 'Riservato', riservato: true, condominio: condMap.get(String(d.cod_sta)) || `Stabile ${d.cod_sta}` }))
 }
 
+// --- Documenti personali (destinatari scelti persona per persona) -----------
+// Admin: elenco dei documenti personali di uno stabile, con i nomi dei destinatari.
+export async function fetchDocumentiPersonaliStabile(codSta) {
+  const S = Number(codSta)
+  const docs = must(await supabase.from('documenti_personali').select('*').eq('cod_sta', S).order('uploaded_at', { ascending: false }))
+  if (!docs.length) return []
+  const ids = docs.map(d => d.id)
+  const dest = must(await supabase.from('documenti_personali_dest').select('doc_id, ac_cod').in('doc_id', ids))
+  const acs = [...new Set(dest.map(d => d.ac_cod))]
+  const persone = acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : []
+  const pMap = new Map(persone.map(p => [p.ac_cod, nomePers(p)]))
+  const destMap = new Map()
+  for (const d of dest) { const a = destMap.get(d.doc_id) || []; a.push(pMap.get(d.ac_cod) || `#${d.ac_cod}`); destMap.set(d.doc_id, a) }
+  return docs.map(d => ({ ...d, bucket: 'docs-riservati', destinatari: destMap.get(d.id) || [] }))
+}
+
+export async function caricaDocumentoPersonale({ codSta, acCods, nome, cat, anno, file }) {
+  if (!acCods || !acCods.length) throw new Error('Seleziona almeno un destinatario.')
+  const path = `personali/${Number(codSta)}/${Date.now()}_${file.name.replace(/[^\w.\-]+/g, '_')}`
+  const up = await supabase.storage.from('docs-riservati').upload(path, file)
+  if (up.error) throw new Error('Upload: ' + up.error.message)
+  const ins = must(await supabase.from('documenti_personali')
+    .insert({ cod_sta: Number(codSta), name: nome || file.name, cat, year: anno, size: `${(file.size / 1024).toFixed(0)} KB`, storage_path: path, uploaded_at: new Date().toISOString() })
+    .select('id'))
+  const id = ins[0].id
+  const d = await supabase.from('documenti_personali_dest').insert(acCods.map(ac => ({ doc_id: id, ac_cod: ac })))
+  if (d.error) throw new Error(d.error.message)
+  return id
+}
+
+export async function eliminaDocumentoPersonale(id, storagePath) {
+  if (storagePath) { try { await supabase.storage.from('docs-riservati').remove([storagePath]) } catch { /* best effort */ } }
+  const e = await supabase.from('documenti_personali').delete().eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+// Condòmino: i documenti personali a me destinati (anche come delegato).
+export async function fetchMieiDocumentiPersonali() {
+  const rows = must(await supabase.from('documenti_personali').select('*').order('uploaded_at', { ascending: false }))
+  if (!rows.length) return []
+  const stas = [...new Set(rows.map(r => r.cod_sta))]
+  const condMap = await mappaCondominii(stas)
+  return rows.map(d => ({ ...d, bucket: 'docs-riservati', tipo: 'Personale', personale: true, condominio: condMap.get(String(d.cod_sta)) || `Stabile ${d.cod_sta}` }))
+}
+
+export async function notificaPersonale({ docId, oggetto, messaggio }) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/notifica-personale', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ doc_id: docId, oggetto, messaggio }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
+
 // --- Rate in scadenza (admin) ----------------------------------------------
 export async function fetchRateInScadenza(giorni = 15) {
   const oggi = new Date().toISOString().slice(0, 10)

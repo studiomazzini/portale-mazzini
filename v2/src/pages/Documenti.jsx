@@ -3,6 +3,7 @@ import {
   fetchMieiDocumenti, fetchCondominiiFull, fetchDocumentiCondominio, urlDocumento, caricaDocumento, eliminaDocumento, notificaStabile,
   fetchMieiDocumentiRiservati, fetchGruppiStabile, fetchPersoneStabile, creaGruppo, aggiornaGruppo, eliminaGruppo,
   fetchDocumentiRiservatiGruppo, caricaDocumentoRiservato, eliminaDocumentoRiservato, notificaGruppo,
+  fetchMieiDocumentiPersonali, fetchDocumentiPersonaliStabile, caricaDocumentoPersonale, eliminaDocumentoPersonale, notificaPersonale,
 } from '../lib/data.js'
 import { useAsync, fmtData } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
@@ -20,7 +21,7 @@ function RigaDoc({ d, onElimina }) {
       <button onClick={() => apri(d.bucket, d.storage_path)} className="min-w-0 flex items-center gap-3 text-left flex-1">
         <span className="text-lg shrink-0">📄</span>
         <div className="min-w-0">
-          <div className="text-sm font-medium truncate">{d.riservato && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 mr-1 align-middle">riservato</span>}{d.name}</div>
+          <div className="text-sm font-medium truncate">{d.personale && <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 mr-1 align-middle">personale</span>}{d.riservato && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 mr-1 align-middle">riservato</span>}{d.name}</div>
           <div className="text-xs text-gray-400 truncate">{d.cat || '—'}{d.year ? ` · ${d.year}` : ''}{d.size ? ` · ${d.size}` : ''}{d.uploaded_at ? ` · ${fmtData(d.uploaded_at)}` : ''}</div>
         </div>
       </button>
@@ -39,8 +40,12 @@ export default function Documenti() {
 
 function MieiDocumenti() {
   const { data, loading, error } = useAsync(async () => {
-    const [pub, ris] = await Promise.all([fetchMieiDocumenti(), fetchMieiDocumentiRiservati().catch(() => [])])
-    return [...ris, ...pub]
+    const [pub, ris, pers] = await Promise.all([
+      fetchMieiDocumenti(),
+      fetchMieiDocumentiRiservati().catch(() => []),
+      fetchMieiDocumentiPersonali().catch(() => []),
+    ])
+    return [...pers, ...ris, ...pub]
   }, [])
   if (loading) return <p className="text-sm text-gray-400">Carico…</p>
   if (error) return <p className="text-sm text-rose-600">Errore: {error}</p>
@@ -102,9 +107,110 @@ function DocsCondominio({ condId, codSta, reloadKey, onCambia }) {
           </div>
         </div>
       ))}
+      {codSta != null && <DocumentiPersonali codSta={codSta} />}
       {codSta != null && <AvvisaCondomini codSta={codSta} />}
       {codSta != null && <GruppiRiservati codSta={codSta} />}
     </div>
+  )
+}
+
+// ---- Documenti personali: inviati a condòmini scelti singolarmente ---------
+function DocumentiPersonali({ codSta }) {
+  const [reload, setReload] = useState(0)
+  const { data: docs, loading } = useAsync(() => fetchDocumentiPersonaliStabile(codSta), [codSta, reload])
+  const { data: persone } = useAsync(() => fetchPersoneStabile(codSta), [codSta])
+  const [open, setOpen] = useState(false)
+
+  async function elimina(d) {
+    if (!window.confirm(`Eliminare il documento personale «${d.name}»?`)) return
+    try { await eliminaDocumentoPersonale(d.id, d.storage_path); setReload(x => x + 1) }
+    catch (e) { alert('Errore: ' + e.message) }
+  }
+
+  return (
+    <div className="space-y-3 pt-2">
+      <div className="flex items-center justify-between">
+        <div className="text-xs uppercase tracking-wide text-gray-400">Documenti personali</div>
+        {!open && <button onClick={() => setOpen(true)} className="text-[11px] text-sky-700 hover:underline">+ Carica personale</button>}
+      </div>
+      <p className="text-[11px] text-gray-400">Visibili solo ai condòmini selezionati (e ai loro delegati).</p>
+      {open && <CaricaPersonale codSta={codSta} persone={persone || []} onFatto={() => { setOpen(false); setReload(x => x + 1) }} onAnnulla={() => setOpen(false)} />}
+      <div className="bg-white rounded-2xl border border-gray-100 divide-y divide-gray-50">
+        {loading && <div className="px-4 py-3 text-xs text-gray-400">Carico…</div>}
+        {!loading && (docs || []).length === 0 && <div className="px-4 py-5 text-sm text-gray-400 text-center">Nessun documento personale.</div>}
+        {(docs || []).map(d => (
+          <div key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+            <button onClick={() => apri(d.bucket, d.storage_path)} className="min-w-0 text-left flex-1">
+              <div className="text-sm font-medium truncate">📄 {d.name}</div>
+              <div className="text-xs text-gray-400 truncate">
+                {d.cat || '—'}{d.year ? ` · ${d.year}` : ''}{d.uploaded_at ? ` · ${fmtData(d.uploaded_at)}` : ''}
+                {d.destinatari?.length ? ` · ${d.destinatari.join(', ')}` : ''}
+              </div>
+            </button>
+            <button onClick={() => elimina(d)} className="text-xs text-rose-600 hover:underline shrink-0">Elimina</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function CaricaPersonale({ codSta, persone, onFatto, onAnnulla }) {
+  const [sel, setSel] = useState(new Set())
+  const [q, setQ] = useState('')
+  const [f, setF] = useState({ nome: '', cat: 'comunicazione', anno: new Date().getFullYear(), file: null, notifica: false })
+  const [busy, setBusy] = useState(false)
+  const toggle = ac => setSel(s => { const n = new Set(s); n.has(ac) ? n.delete(ac) : n.add(ac); return n })
+  const term = q.trim().toLowerCase()
+  const vis = term ? persone.filter(p => p.nome.toLowerCase().includes(term)) : persone
+
+  async function salva(e) {
+    e.preventDefault()
+    if (sel.size === 0) return alert('Seleziona almeno un destinatario.')
+    if (!f.file) return alert('Seleziona un file.')
+    setBusy(true)
+    try {
+      const id = await caricaDocumentoPersonale({ codSta, acCods: [...sel], nome: f.nome, cat: f.cat, anno: Number(f.anno), file: f.file })
+      if (f.notifica) {
+        try {
+          const d = await notificaPersonale({ docId: id, oggetto: 'Nuovo documento riservato', messaggio: 'Gentile condòmino,\nè disponibile un nuovo documento riservato a lei nel portale condominiale. Può consultarlo nella sezione Documenti.\nCordiali saluti.' })
+          alert(`Documento caricato. Email inviate: ${d.sent}${d.falliti ? ` · ${d.falliti} non riuscite` : ''}.`)
+        } catch (err) { alert('Documento caricato, ma email non inviata: ' + err.message) }
+      }
+      onFatto()
+    } catch (err) { alert(err.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <form onSubmit={salva} className="bg-white rounded-2xl border border-gray-100 p-4 space-y-2">
+      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cerca un condòmino…" className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+      <div className="text-[11px] text-gray-400">{sel.size} destinatari selezionati</div>
+      <div className="max-h-52 overflow-y-auto border border-gray-100 rounded-xl divide-y divide-gray-50">
+        {vis.map(p => (
+          <label key={p.ac_cod} className="flex items-center gap-2 px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-50">
+            <input type="checkbox" checked={sel.has(p.ac_cod)} onChange={() => toggle(p.ac_cod)} />
+            <span className="min-w-0 truncate">{p.nome}{p.unita.length ? ` · Unità ${p.unita.join(', ')}` : ''}</span>
+          </label>
+        ))}
+        {vis.length === 0 && <div className="px-3 py-3 text-xs text-gray-400">Nessun condòmino.</div>}
+      </div>
+      <input placeholder="Nome documento (facoltativo)" value={f.nome} onChange={e => setF({ ...f, nome: e.target.value })} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm" />
+      <div className="grid grid-cols-2 gap-2">
+        <select value={f.cat} onChange={e => setF({ ...f, cat: e.target.value })} className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50">
+          {CATEGORIE.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <input type="number" value={f.anno} onChange={e => setF({ ...f, anno: e.target.value })} className="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50" />
+      </div>
+      <input type="file" onChange={e => setF({ ...f, file: e.target.files[0] })} className="text-xs" />
+      <label className="flex items-center gap-2 text-xs text-gray-600">
+        <input type="checkbox" checked={f.notifica} onChange={e => setF({ ...f, notifica: e.target.checked })} />
+        Invia notifica email ai destinatari dopo il caricamento
+      </label>
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="bg-studio text-white rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">{busy ? 'Carico…' : 'Carica documento personale'}</button>
+        <button type="button" onClick={onAnnulla} className="text-sm text-gray-500 px-3">Annulla</button>
+      </div>
+    </form>
   )
 }
 
