@@ -219,6 +219,22 @@ export async function fetchSegnalazioni() {
   })
 }
 
+// Elimina una segnalazione (SOLO admin, enforce via RLS). Rimuove prima i file
+// allegati dallo storage, poi la riga: messaggi e righe allegati vanno a cascata.
+export async function eliminaSegnalazione(id) {
+  const rows = must(await supabase.from('segnalazioni_v2')
+    .select('segnalazioni_allegati_v2(path), segnalazioni_messaggi_v2(segnalazioni_msg_allegati_v2(path))')
+    .eq('id', id))
+  const seg = rows[0] || {}
+  const paths = []
+  for (const a of (seg.segnalazioni_allegati_v2 || [])) if (a.path) paths.push(a.path)
+  for (const m of (seg.segnalazioni_messaggi_v2 || []))
+    for (const a of (m.segnalazioni_msg_allegati_v2 || [])) if (a.path) paths.push(a.path)
+  if (paths.length) { try { await supabase.storage.from('segnalazioni').remove(paths) } catch { /* best effort */ } }
+  const del = await supabase.from('segnalazioni_v2').delete().eq('id', id)
+  if (del.error) throw new Error(del.error.message)
+}
+
 // Nuovo messaggio nel thread di una segnalazione (condòmino o studio), con allegati.
 export async function inviaMessaggioSegnalazione({ segnalazione_id, testo, files, daStudio }) {
   const { data: { user } } = await supabase.auth.getUser()

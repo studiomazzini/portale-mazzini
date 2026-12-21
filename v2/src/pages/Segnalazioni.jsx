@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaMessaggioSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
+import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaMessaggioSegnalazione, eliminaSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
 import { useAsync, fmtDataOra, nomePersona } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 
@@ -34,6 +34,13 @@ function SegnCard({ s, isAdmin, onChange }) {
     setBusy(true)
     try { await aggiornaSegnalazione(s.id, { stato }); onChange() }
     catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
+
+  async function elimina() {
+    if (!window.confirm(`Eliminare definitivamente la segnalazione «${s.oggetto}»?\n\nVerranno cancellati anche tutti i messaggi e gli allegati. L'operazione non è reversibile.`)) return
+    setBusy(true)
+    try { await eliminaSegnalazione(s.id); onChange() }
+    catch (e) { alert('Errore: ' + e.message) } finally { setBusy(false) }
   }
 
   const etichetta = (item) => item.da_studio ? 'Studio' : (isAdmin ? (s.persona ? nomePersona(s.persona) : 'Condòmino') : 'Tu')
@@ -84,6 +91,7 @@ function SegnCard({ s, isAdmin, onChange }) {
               <button disabled={busy || s.stato === 'in_lavorazione'} onClick={() => cambiaStato('in_lavorazione')} className="text-xs bg-amber-100 text-amber-700 rounded-lg px-3 py-1.5 disabled:opacity-40">In lavorazione</button>
               <button disabled={busy || s.stato === 'chiusa'} onClick={() => cambiaStato('chiusa')} className="text-xs bg-emerald-100 text-emerald-700 rounded-lg px-3 py-1.5 disabled:opacity-40">Chiudi</button>
               {s.stato === 'chiusa' && <button disabled={busy} onClick={() => cambiaStato('aperta')} className="text-xs bg-gray-100 text-gray-600 rounded-lg px-3 py-1.5">Riapri</button>}
+              <button disabled={busy} onClick={elimina} className="text-xs bg-rose-50 text-rose-600 rounded-lg px-3 py-1.5 ml-auto">Elimina</button>
             </div>
           )}
           <Composer segnalazioneId={s.id} daStudio={isAdmin} onInviato={onChange} />
