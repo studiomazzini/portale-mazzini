@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaRispostaSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
-import { useAsync, fmtData, nomePersona } from '../lib/util.js'
+import { useRef, useState } from 'react'
+import { fetchSegnalazioni, creaSegnalazione, aggiornaSegnalazione, inviaMessaggioSegnalazione, urlAllegato, fetchMieiCondominii } from '../lib/data.js'
+import { useAsync, fmtDataOra, nomePersona } from '../lib/util.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 
 const STATO = {
@@ -25,61 +25,114 @@ export default function Segnalazioni() {
 }
 
 function SegnCard({ s, isAdmin, onChange }) {
-  const [risposta, setRisposta] = useState(s.risposta || '')
   const [busy, setBusy] = useState(false)
+  const [aperto, setAperto] = useState(false)
 
-  async function salva(stato) {
+  async function apri(path) { try { window.open(await urlAllegato(path), '_blank') } catch (e) { alert(e.message) } }
+
+  async function cambiaStato(stato) {
     setBusy(true)
-    const nuova = risposta.trim()
-    const cambiata = nuova && nuova !== (s.risposta || '').trim()   // invia l'email solo se la risposta è nuova/modificata
-    try {
-      await aggiornaSegnalazione(s.id, { stato, risposta })
-      if (cambiata) {
-        try { await inviaRispostaSegnalazione(s.id) }
-        catch (e) { alert('Risposta salvata, ma email al condòmino non inviata: ' + e.message) }
-      }
-      onChange()
-    }
+    try { await aggiornaSegnalazione(s.id, { stato }); onChange() }
     catch (e) { alert(e.message) } finally { setBusy(false) }
   }
-  async function apri(path) { try { window.open(await urlAllegato(path), '_blank') } catch (e) { alert(e.message) } }
+
+  const etichetta = (item) => item.da_studio ? 'Studio' : (isAdmin ? (s.persona ? nomePersona(s.persona) : 'Condòmino') : 'Tu')
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="font-semibold">{s.oggetto}</div>
-        <span className={'text-[10px] px-2 py-0.5 rounded-full shrink-0 ' + (STATO[s.stato] || '')}>{STATO_LABEL[s.stato] || s.stato}</span>
-      </div>
-      <div className="text-[11px] text-gray-400">{fmtData(s.creato_il)}</div>
-      <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-gray-500">
-        {isAdmin && s.persona && <span>👤 {nomePersona(s.persona)}</span>}
-        {s.condominio && <span>🏢 {s.condominio}</span>}
-        {s.cod_unita != null && <span>Unità {s.cod_unita}</span>}
-      </div>
-      <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{s.testo}</p>
+      <button onClick={() => setAperto(o => !o)} className="w-full text-left">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="font-semibold">{s.oggetto}</div>
+          <span className={'text-[10px] px-2 py-0.5 rounded-full shrink-0 ' + (STATO[s.stato] || '')}>{STATO_LABEL[s.stato] || s.stato}</span>
+        </div>
+        <div className="text-[11px] text-gray-400">{fmtDataOra(s.creato_il)}</div>
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-gray-500">
+          {isAdmin && s.persona && <span>👤 {nomePersona(s.persona)}</span>}
+          {s.condominio && <span>🏢 {s.condominio}</span>}
+          {s.cod_unita != null && <span>Unità {s.cod_unita}</span>}
+          {s.thread.length > 1 && <span className="text-gray-400">💬 {s.thread.length} messaggi</span>}
+        </div>
+      </button>
 
-      {(s.segnalazioni_allegati_v2 || []).length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-2">
-          {s.segnalazioni_allegati_v2.map(a => (
-            <button key={a.id} onClick={() => apri(a.path)} className="text-xs text-sky-700 underline">{a.nome || 'allegato'}</button>
+      {/* Anteprima chiusa: solo il primo messaggio; aperta: tutto il thread */}
+      <div className="mt-3 space-y-2">
+        {(aperto ? s.thread : s.thread.slice(0, 1)).map(item => (
+          <div key={item.key} className={'flex ' + (item.da_studio ? 'justify-end' : 'justify-start')}>
+            <div className={'max-w-[88%] rounded-2xl px-3 py-2 ' + (item.da_studio ? 'bg-[#f3e7ec]' : 'bg-gray-100')}>
+              <div className="text-[10px] text-gray-400 mb-0.5">{etichetta(item)} · {fmtDataOra(item.creato_il)}</div>
+              {item.testo && <p className="text-sm text-gray-700 whitespace-pre-wrap">{item.testo}</p>}
+              {item.allegati.length > 0 && (
+                <div className="flex flex-wrap gap-2 mt-1">
+                  {item.allegati.map(a => (
+                    <button key={a.id} onClick={() => apri(a.path)} className="text-xs text-sky-700 underline">📎 {a.nome || 'allegato'}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {!aperto && s.thread.length > 1 && (
+        <button onClick={() => setAperto(true)} className="text-xs text-studio mt-2">Vedi conversazione ({s.thread.length} messaggi) ▾</button>
+      )}
+
+      {aperto && (
+        <div className="mt-3 border-t border-gray-100 pt-3 space-y-3">
+          {isAdmin && (
+            <div className="flex flex-wrap gap-2">
+              <button disabled={busy || s.stato === 'in_lavorazione'} onClick={() => cambiaStato('in_lavorazione')} className="text-xs bg-amber-100 text-amber-700 rounded-lg px-3 py-1.5 disabled:opacity-40">In lavorazione</button>
+              <button disabled={busy || s.stato === 'chiusa'} onClick={() => cambiaStato('chiusa')} className="text-xs bg-emerald-100 text-emerald-700 rounded-lg px-3 py-1.5 disabled:opacity-40">Chiudi</button>
+              {s.stato === 'chiusa' && <button disabled={busy} onClick={() => cambiaStato('aperta')} className="text-xs bg-gray-100 text-gray-600 rounded-lg px-3 py-1.5">Riapri</button>}
+            </div>
+          )}
+          <Composer segnalazioneId={s.id} daStudio={isAdmin} onInviato={onChange} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Composer({ segnalazioneId, daStudio, onInviato }) {
+  const [testo, setTesto] = useState('')
+  const [files, setFiles] = useState([])
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef(null)
+
+  async function invia() {
+    if (!testo.trim() && files.length === 0) { alert('Scrivi un messaggio o allega un file.'); return }
+    setBusy(true)
+    try {
+      await inviaMessaggioSegnalazione({ segnalazione_id: segnalazioneId, testo, files, daStudio })
+      setTesto(''); setFiles([]); if (fileRef.current) fileRef.current.value = ''
+      onInviato()
+    } catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="space-y-2">
+      <textarea value={testo} onChange={e => setTesto(e.target.value)} rows={2}
+        placeholder={daStudio ? 'Rispondi al condòmino…' : 'Scrivi un messaggio…'}
+        className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50" />
+      {files.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {files.map((f, i) => (
+            <span key={i} className="text-[11px] bg-gray-100 rounded-full px-2 py-0.5 flex items-center gap-1">
+              {f.name}
+              <button onClick={() => setFiles(fs => fs.filter((_, j) => j !== i))} className="text-gray-400">×</button>
+            </span>
           ))}
         </div>
       )}
-
-      {s.risposta && !isAdmin && (
-        <div className="mt-2 bg-gray-50 rounded-xl p-3 text-sm"><span className="text-[11px] text-gray-400">Risposta dello studio</span><p className="whitespace-pre-wrap">{s.risposta}</p></div>
-      )}
-
-      {isAdmin && (
-        <div className="mt-3 border-t border-gray-100 pt-3 space-y-2">
-          <textarea value={risposta} onChange={e => setRisposta(e.target.value)} placeholder="Risposta…" rows={2} className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm bg-gray-50" />
-          <div className="flex gap-2">
-            <button disabled={busy} onClick={() => salva('in_lavorazione')} className="text-xs bg-amber-100 text-amber-700 rounded-lg px-3 py-1.5">In lavorazione</button>
-            <button disabled={busy} onClick={() => salva('chiusa')} className="text-xs bg-emerald-100 text-emerald-700 rounded-lg px-3 py-1.5">Chiudi</button>
-            <button disabled={busy} onClick={() => salva(s.stato)} className="text-xs bg-gray-100 text-gray-600 rounded-lg px-3 py-1.5">Salva risposta</button>
-          </div>
-        </div>
-      )}
+      <div className="flex items-center gap-2">
+        <label className="text-xs text-gray-500 cursor-pointer border border-gray-200 rounded-lg px-3 py-1.5">
+          📎 Allega
+          <input ref={fileRef} type="file" multiple className="hidden" onChange={e => setFiles(f => [...f, ...e.target.files])} />
+        </label>
+        <button disabled={busy} onClick={invia} className="text-sm bg-studio text-white rounded-xl px-4 py-1.5 font-semibold disabled:opacity-50 ml-auto">
+          {busy ? 'Invio…' : 'Invia'}
+        </button>
+      </div>
     </div>
   )
 }

@@ -40,7 +40,7 @@ exports.handler = async (event) => {
   try {
     const jwt = (event.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!jwt) return { statusCode: 401, body: JSON.stringify({ error: 'Non autenticato.' }) };
-    const { id } = JSON.parse(event.body || '{}');
+    const { id, testo } = JSON.parse(event.body || '{}');
     if (!id) return { statusCode: 400, body: JSON.stringify({ error: 'ID segnalazione mancante.' }) };
 
     // 1) admin?
@@ -55,7 +55,9 @@ exports.handler = async (event) => {
     const sArr = await fetch(`${SB}/rest/v1/segnalazioni_v2?id=eq.${encodeURIComponent(id)}&select=id,oggetto,testo,risposta,cod_sta,ac_cod,creato_da`, { headers: H }).then(r => r.json()).catch(() => []);
     const seg = Array.isArray(sArr) && sArr[0];
     if (!seg) return { statusCode: 404, body: JSON.stringify({ error: 'Segnalazione non trovata.' }) };
-    if (!String(seg.risposta || '').trim()) return { statusCode: 400, body: JSON.stringify({ error: 'Nessuna risposta da inviare.' }) };
+    // corpo della risposta: il messaggio appena scritto (se passato), altrimenti il campo legacy
+    const corpo = (testo != null && String(testo).trim()) ? String(testo) : String(seg.risposta || '');
+    if (!corpo.trim()) return { statusCode: 400, body: JSON.stringify({ error: 'Nessuna risposta da inviare.' }) };
 
     // 3) destinatario (condòmino) + nome + condominio
     let to = '', nome = '';
@@ -78,7 +80,7 @@ exports.handler = async (event) => {
     }
 
     const subject = `Risposta alla tua segnalazione${seg.oggetto ? `: ${seg.oggetto}` : ''}`.slice(0, 180);
-    const html = emailHtml({ oggetto: seg.oggetto, testo: seg.testo, risposta: seg.risposta, nomeCond, nome });
+    const html = emailHtml({ oggetto: seg.oggetto, testo: seg.testo, risposta: corpo, nomeCond, nome });
     const rr = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: 'Portale Condominiale <portale@studiomazzinibo.com>', to, subject, html }),

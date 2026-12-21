@@ -23,10 +23,11 @@ const H = { apikey: SRV, Authorization: `Bearer ${SRV}`, 'Content-Type': 'applic
 const escapeHtml = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const okEmail = e => EMAIL_RE.test(e) && !/@noemail\.local$/i.test(e);
 
-function emailHtml({ oggetto, testo, nomeCond, nomePersona, unita }) {
-  const corpo = String(testo || '').split(/\n+/).filter(Boolean).map(r => `<p>${escapeHtml(r)}</p>`).join('');
+function emailHtml({ oggetto, testo, nomeCond, nomePersona, unita, messaggio }) {
+  const isFollow = messaggio != null && String(messaggio).trim();
+  const corpo = String(isFollow ? messaggio : testo || '').split(/\n+/).filter(Boolean).map(r => `<p>${escapeHtml(r)}</p>`).join('');
   return `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto">
-    <h2 style="color:#1f4e79">Nuova segnalazione</h2>
+    <h2 style="color:#1f4e79">${isFollow ? 'Nuovo messaggio su una segnalazione' : 'Nuova segnalazione'}</h2>
     <table style="font-size:14px;color:#333;border-collapse:collapse">
       ${nomeCond ? `<tr><td style="color:#8a95a1;padding:2px 10px 2px 0">Condominio</td><td><strong>${escapeHtml(nomeCond)}</strong></td></tr>` : ''}
       ${unita != null ? `<tr><td style="color:#8a95a1;padding:2px 10px 2px 0">Unità</td><td>${escapeHtml(unita)}</td></tr>` : ''}
@@ -44,7 +45,7 @@ exports.handler = async (event) => {
   try {
     const jwt = (event.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!jwt) return { statusCode: 401, body: JSON.stringify({ error: 'Non autenticato.' }) };
-    const { id } = JSON.parse(event.body || '{}');
+    const { id, messaggio } = JSON.parse(event.body || '{}');
     if (!id) return { statusCode: 400, body: JSON.stringify({ error: 'ID segnalazione mancante.' }) };
 
     // 1) chi chiama?
@@ -80,8 +81,9 @@ exports.handler = async (event) => {
     }
     if (!to) return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sent: 0, note: 'Nessun destinatario configurato.' }) };
 
-    const subject = `Nuova segnalazione${nomeCond ? ` — ${nomeCond}` : ''}${seg.oggetto ? `: ${seg.oggetto}` : ''}`.slice(0, 180);
-    const html = emailHtml({ oggetto: seg.oggetto, testo: seg.testo, nomeCond, nomePersona, unita: seg.cod_unita });
+    const isFollow = messaggio != null && String(messaggio).trim();
+    const subject = `${isFollow ? 'Nuovo messaggio' : 'Nuova segnalazione'}${nomeCond ? ` — ${nomeCond}` : ''}${seg.oggetto ? `: ${seg.oggetto}` : ''}`.slice(0, 180);
+    const html = emailHtml({ oggetto: seg.oggetto, testo: seg.testo, nomeCond, nomePersona, unita: seg.cod_unita, messaggio });
 
     const rr = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },

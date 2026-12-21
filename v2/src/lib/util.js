@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 export const fmtEur = n => (Number(n) || 0).toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
 export const fmtData = d => (d ? new Date(d).toLocaleDateString('it-IT') : '—')
+export const fmtDataOra = d => (d ? new Date(d).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
 export const nomePersona = p => [p?.cognome, p?.nome].filter(Boolean).join(' ').trim() || '—'
 export const keyOcc = o => `${o.cod_sta}|${o.cod_gestione}|${o.cod_unita}|${o.c_cod}`
 

@@ -189,7 +189,8 @@ export async function eliminaAvviso(avviso) {
 // --- Segnalazioni -----------------------------------------------------------
 export async function fetchSegnalazioni() {
   const segs = must(await supabase.from('segnalazioni_v2')
-    .select('*, segnalazioni_allegati_v2(*)').order('creato_il', { ascending: false }))
+    .select('*, segnalazioni_allegati_v2(*), segnalazioni_messaggi_v2(*, segnalazioni_msg_allegati_v2(*))')
+    .order('creato_il', { ascending: false }))
   const acs = [...new Set(segs.map(s => s.ac_cod).filter(x => x != null))]
   const stas = [...new Set(segs.map(s => s.cod_sta).filter(x => x != null))]
   const [persone, condMap] = await Promise.all([
@@ -197,11 +198,54 @@ export async function fetchSegnalazioni() {
     mappaCondominii(stas),
   ])
   const pMap = new Map(persone.map(p => [p.ac_cod, p]))
-  return segs.map(s => ({
-    ...s,
-    persona: s.ac_cod != null ? (pMap.get(s.ac_cod) || null) : null,
-    condominio: s.cod_sta != null ? (condMap.get(String(s.cod_sta)) || `Stabile ${s.cod_sta}`) : null,
-  }))
+  const norm = a => ({ id: a.id, path: a.path, nome: a.nome })
+  return segs.map(s => {
+    const thread = []
+    // messaggio di apertura = la segnalazione stessa
+    thread.push({ key: 'op', da_studio: false, testo: s.testo, creato_il: s.creato_il, allegati: (s.segnalazioni_allegati_v2 || []).map(norm) })
+    // eventuale risposta "storica" salvata prima della chat
+    if (s.risposta && String(s.risposta).trim())
+      thread.push({ key: 'legacy', da_studio: true, testo: s.risposta, creato_il: s.aggiornato_il, allegati: [] })
+    // messaggi del thread
+    for (const m of (s.segnalazioni_messaggi_v2 || []))
+      thread.push({ key: m.id, da_studio: !!m.da_studio, testo: m.testo, creato_il: m.creato_il, allegati: (m.segnalazioni_msg_allegati_v2 || []).map(norm) })
+    thread.sort((a, b) => new Date(a.creato_il) - new Date(b.creato_il))
+    return {
+      ...s,
+      persona: s.ac_cod != null ? (pMap.get(s.ac_cod) || null) : null,
+      condominio: s.cod_sta != null ? (condMap.get(String(s.cod_sta)) || `Stabile ${s.cod_sta}`) : null,
+      thread,
+    }
+  })
+}
+
+// Nuovo messaggio nel thread di una segnalazione (condòmino o studio), con allegati.
+export async function inviaMessaggioSegnalazione({ segnalazione_id, testo, files, daStudio }) {
+  const { data: { user } } = await supabase.auth.getUser()
+  const t = (testo || '').trim()
+  if (!t && !(files && files.length)) throw new Error('Scrivi un messaggio o allega un file.')
+  const ins = must(await supabase.from('segnalazioni_messaggi_v2')
+    .insert({ segnalazione_id, testo: t, da_studio: !!daStudio, autore: user.id }).select('id'))
+  const mid = ins[0].id
+  for (const f of (files || [])) {
+    const path = `${user.id}/${segnalazione_id}/${mid}/${Date.now()}_${f.name}`
+    const up = await supabase.storage.from('segnalazioni').upload(path, f)
+    if (up.error) throw new Error('Allegato: ' + up.error.message)
+    const a = await supabase.from('segnalazioni_msg_allegati_v2').insert({ messaggio_id: mid, path, nome: f.name })
+    if (a.error) throw new Error('Allegato: ' + a.error.message)
+  }
+  // notifica email (best effort): condòmino -> studio, studio -> condòmino
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    const fn = daStudio ? 'risposta-segnalazione' : 'notifica-segnalazione'
+    const body = daStudio ? { id: segnalazione_id, testo: t } : { id: segnalazione_id, messaggio: t }
+    await fetch(`/.netlify/functions/${fn}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+      body: JSON.stringify(body),
+    })
+  } catch { /* ignora */ }
+  return mid
 }
 
 export async function creaSegnalazione({ cod_sta, cod_unita, ac_cod, oggetto, testo, files }) {
