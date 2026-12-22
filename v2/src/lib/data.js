@@ -528,6 +528,119 @@ export async function fetchMieiDocumentiPersonali() {
   return rows.map(d => ({ ...d, bucket: 'docs-riservati', tipo: 'Personale', personale: true, condominio: condMap.get(String(d.cod_sta)) || `Stabile ${d.cod_sta}` }))
 }
 
+// ======================= FORNITORI & INTERVENTI (admin) =====================
+export async function fetchFornitoriStabile(codSta) {
+  const S = Number(codSta)
+  const links = must(await supabase.from('fornitori_condominii').select('fornitore_id').eq('cod_sta', S))
+  const ids = [...new Set(links.map(l => l.fornitore_id))]
+  if (!ids.length) return []
+  return must(await supabase.from('fornitori').select('*').in('id', ids).order('categoria').order('nome'))
+}
+
+export async function cercaFornitori(q) {
+  const term = (q || '').trim()
+  let query = supabase.from('fornitori').select('*').order('nome').limit(40)
+  if (term.length >= 1) query = supabase.from('fornitori').select('*').or(`nome.ilike.*${term}*,categoria.ilike.*${term}*`).order('nome').limit(40)
+  return must(await query)
+}
+
+export async function creaFornitore({ nome, categoria, email, telefono, note, codSta }) {
+  const ins = must(await supabase.from('fornitori').insert({ nome, categoria: categoria || null, email: email || null, telefono: telefono || null, note: note || null }).select('id'))
+  const id = ins[0].id
+  if (codSta != null) await collegaFornitore(id, codSta)
+  return id
+}
+
+export async function aggiornaFornitore(id, patch) {
+  const e = await supabase.from('fornitori').update(patch).eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function eliminaFornitore(id) {
+  const e = await supabase.from('fornitori').delete().eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function collegaFornitore(fornitoreId, codSta) {
+  const e = await supabase.from('fornitori_condominii').insert({ fornitore_id: fornitoreId, cod_sta: Number(codSta) })
+  if (e.error && !/duplicate|unique/i.test(e.error.message)) throw new Error(e.error.message)
+}
+
+export async function scollegaFornitore(fornitoreId, codSta) {
+  const e = await supabase.from('fornitori_condominii').delete().eq('fornitore_id', fornitoreId).eq('cod_sta', Number(codSta))
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function fetchInterventiStabile(codSta) {
+  const S = Number(codSta)
+  const rows = must(await supabase.from('interventi')
+    .select('*, interventi_allegati(id, path, nome)').eq('cod_sta', S).order('creato_il', { ascending: false }))
+  if (!rows.length) return []
+  const fids = [...new Set(rows.map(r => r.fornitore_id).filter(x => x != null))]
+  const acs = [...new Set(rows.map(r => r.referente_ac_cod).filter(x => x != null))]
+  const [forn, pers] = await Promise.all([
+    fids.length ? must(await supabase.from('fornitori').select('id, nome, categoria').in('id', fids)) : [],
+    acs.length ? must(await supabase.from('persone').select('ac_cod, cognome, nome').in('ac_cod', acs)) : [],
+  ])
+  const fMap = new Map(forn.map(f => [f.id, f]))
+  const pMap = new Map(pers.map(p => [p.ac_cod, nomePers(p)]))
+  return rows.map(r => ({
+    ...r,
+    fornitore: r.fornitore_id != null ? (fMap.get(r.fornitore_id) || null) : null,
+    referente: r.referente_ac_cod != null ? (pMap.get(r.referente_ac_cod) || null) : null,
+    allegati: (r.interventi_allegati || []).map(a => ({ id: a.id, path: a.path, nome: a.nome })),
+  }))
+}
+
+export async function creaIntervento({ fornitoreId, codSta, referenteAcCod, oggetto, descrizione, files, invia }) {
+  const ins = must(await supabase.from('interventi').insert({
+    fornitore_id: fornitoreId, cod_sta: Number(codSta), referente_ac_cod: referenteAcCod || null,
+    oggetto, descrizione: descrizione || '', stato: 'aperto',
+  }).select('id'))
+  const id = ins[0].id
+  for (const f of (files || [])) {
+    const path = `${id}/${Date.now()}_${f.name.replace(/[^\w.\-]+/g, '_')}`
+    const up = await supabase.storage.from('interventi').upload(path, f)
+    if (up.error) throw new Error('Allegato: ' + up.error.message)
+    const a = await supabase.from('interventi_allegati').insert({ intervento_id: id, path, nome: f.name })
+    if (a.error) throw new Error(a.error.message)
+  }
+  let esito = null
+  if (invia !== false) esito = await apriInterventoEmail(id)
+  return { id, esito }
+}
+
+export async function apriInterventoEmail(id) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const res = await fetch('/.netlify/functions/apri-intervento', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ id }),
+  })
+  const d = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(d.error || `Errore ${res.status}`)
+  return d
+}
+
+export async function aggiornaStatoIntervento(id, stato) {
+  const e = await supabase.from('interventi').update({ stato, aggiornato_il: new Date().toISOString() }).eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function eliminaIntervento(id) {
+  const all = must(await supabase.from('interventi_allegati').select('path').eq('intervento_id', id))
+  const paths = all.map(a => a.path).filter(Boolean)
+  if (paths.length) { try { await supabase.storage.from('interventi').remove(paths) } catch { /* best effort */ } }
+  const e = await supabase.from('interventi').delete().eq('id', id)
+  if (e.error) throw new Error(e.error.message)
+}
+
+export async function urlAllegatoIntervento(path) {
+  const { data, error } = await supabase.storage.from('interventi').createSignedUrl(path, 120)
+  if (error) throw new Error(error.message)
+  return data.signedUrl
+}
+
 export async function notificaPersonale({ docId, oggetto, messaggio }) {
   const { data: { session } } = await supabase.auth.getSession()
   const res = await fetch('/.netlify/functions/notifica-personale', {

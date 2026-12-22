@@ -7,6 +7,7 @@ import MiePosizioni from './pages/MiePosizioni.jsx'
 import Elenco from './pages/Elenco.jsx'
 import Avvisi from './pages/Avvisi.jsx'
 import Documenti from './pages/Documenti.jsx'
+import Fornitori from './pages/Fornitori.jsx'
 import Segnalazioni from './pages/Segnalazioni.jsx'
 import Scadenze from './pages/Scadenze.jsx'
 import Morosi from './pages/Morosi.jsx'
@@ -35,6 +36,7 @@ export default function App() {
       {view === 'elenco' ? <Elenco />
         : view === 'avvisi' ? <Avvisi />
         : view === 'documenti' ? <Documenti />
+        : view === 'fornitori' ? <Fornitori />
         : view === 'segnalazioni' ? <Segnalazioni />
         : view === 'scadenze' ? <Scadenze />
         : view === 'morosi' ? <Morosi />
